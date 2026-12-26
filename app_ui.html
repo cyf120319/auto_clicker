@@ -590,7 +590,7 @@ window.__onCaptured = function(target, vk, ctrl, alt, shift, name){
 /* ---------- 开关 ---------- */
 function updateLoopCountUI(){
   const on=$('loopSw').classList.contains('on');
-  $('loopCount').classList.toggle('dis',on);
+  $('loopCount').classList.toggle('dis', on || !currentPlan);
 }
 function toggleSwitch(el){
   if(el.id==='loopSw'||el.id==='loopRow'){ if(!currentPlan){ toast('请先选择或新建一个方案'); return; } }
@@ -922,9 +922,12 @@ function updatePlanBtns(){
     const t=b.textContent||'';
     if(t.includes('另存为')||t.includes('删除连点配置')) b.classList.toggle('dis',dis);
   });
-  // 没选中方案时，主区的「启动 / 暂停」、两个「捕获按键」和整个连点参数区都点不了
-  ['startBtn','capTask','capHot','loopRow','addBtn','posPickBtn','backRow'].forEach(id=>{ const el=$(id); if(el) el.classList.toggle('dis',dis); });
+  // 没选中方案时，主区的按钮、热键/循环次数/方案命名输入框和整个连点参数区都变灰不可编辑
+  ['startBtn','capTask','capHot','loopRow','addBtn','posPickBtn','backRow',
+   'hotkeyEdit','loopCount','planName'].forEach(id=>{ const el=$(id); if(el) el.classList.toggle('dis',dis); });
   const pb=$('paramBody'); if(pb) pb.classList.toggle('dis',dis);
+  if(dis && document.activeElement && document.activeElement.classList &&
+     document.activeElement.classList.contains('dis')) document.activeElement.blur();
 }
 function applyPlanSelection(){
   updatePlanBtns();
