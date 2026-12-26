@@ -209,7 +209,12 @@ html.drag-mode .task-card:hover,html.drag-mode .trow:hover{background:rgba(255,2
 .btn.dis{opacity:.32;filter:grayscale(.85);pointer-events:none;cursor:not-allowed}
 .btn.inv{background:#fff;color:#000;border-color:#fff;box-shadow:0 6px 18px rgba(255,255,255,.3)}
 .btn.inv:hover{background:#f0f0f0;transform:none}
-input.dis{opacity:.35;pointer-events:none;cursor:not-allowed}
+/* 数字输入框的原生上下微调箭头在深色界面里是一块白底，直接隐藏（循环次数改成纯输入框） */
+input[type=number]::-webkit-inner-spin-button,
+input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;appearance:none;margin:0;display:none}
+input[type=number]{-moz-appearance:textfield;appearance:textfield}
+input.dis,input:disabled{opacity:.35;pointer-events:none;cursor:not-allowed}
+input:disabled{background:var(--field);color:var(--dim)}
 .capbtn.dis{opacity:.32;filter:grayscale(.85);pointer-events:none;cursor:not-allowed}
 #paramBody.dis{pointer-events:none;opacity:.55}
 /* 子元素若显式 pointer-events:auto 会绕过父级 none，禁用时必须一并关掉 */
@@ -624,7 +629,11 @@ window.__onCaptured = function(target, vk, ctrl, alt, shift, name){
 /* ---------- 开关 ---------- */
 function updateLoopCountUI(){
   const on=$('loopSw').classList.contains('on');
-  $('loopCount').classList.toggle('dis', on || !currentPlan);
+  const dis=on || !currentPlan;
+  const lc=$('loopCount');
+  lc.classList.toggle('dis', dis);
+  lc.disabled=dis;                       // 真禁用：灰掉 + 键盘/滚轮也改不了
+  if(dis && document.activeElement===lc) lc.blur();
 }
 function toggleSwitch(el){
   if(el.id==='loopSw'||el.id==='loopRow'){ if(!currentPlan){ toast('请先选择或新建一个方案'); return; } }
@@ -887,8 +896,12 @@ function applyPosPick(x,y,card){
   toast('已设定定点坐标 ('+x+', '+y+')');
 }
 /* C++ 拖动屏幕小圆圈时回调：不需要先选中任务卡，直接按圆圈序号写回对应任务 */
+window.__onMarkerGrab=function(idx,x,y){
+  posIgnoreUntil=Date.now()+3000; posDrag=false; posDownPrev=true;
+  $('statusText').textContent='📍 正在拖动定点圆圈 ('+x+', '+y+')';
+};
 window.__onMarkerLive=function(idx,x,y){
-  posIgnoreUntil=Date.now()+2000; posDrag=false;
+  posIgnoreUntil=Date.now()+2000; posDrag=false; posDownPrev=true;
   $('statusText').textContent='📍 实时坐标 ('+x+', '+y+') · 松开鼠标设定定点';
 };
 window.__onMarkerMoved=function(idx,x,y){
@@ -965,6 +978,7 @@ function updatePlanBtns(){
   ['unitInterval','unitHold'].forEach(id=>{ const el=$(id); if(el) el.classList.toggle('dis',dis); });
   if(dis && document.activeElement && document.activeElement.classList &&
      document.activeElement.classList.contains('dis')) document.activeElement.blur();
+  updateLoopCountUI();   // 循环次数的禁用 = 无方案 或 循环执行开启（不能被上面的列表覆盖）
 }
 function applyPlanSelection(){
   updatePlanBtns();

@@ -1106,6 +1106,19 @@ static int   g_markerDragging = -1;    // 正在拖动的圆圈序号（0..7）
 static int   g_markerDragTask = -1;    // 对应的任务下标
 static int   g_markerDragDX = 0, g_markerDragDY = 0;
 static int   g_markerTaskIdx[8] = {0}; // 圆圈序号 → 任务下标
+// WS_EX_TRANSPARENT 会让鼠标消息直接穿透（平时要的就是穿透，不挡游戏点击），
+// 「设置位置」开启时临时去掉它并强制刷新框架样式，小圆圈才能真正被抓起来拖。
+static void SetMarksHit(bool hit) {
+    for (int i = 0; i < 8; i++) if (g_marks[i]) {
+        LONG_PTR ex = GetWindowLongPtrW(g_marks[i], GWL_EXSTYLE);
+        LONG_PTR nx = hit ? (ex & ~WS_EX_TRANSPARENT) : (ex | WS_EX_TRANSPARENT);
+        if (nx != ex) {
+            SetWindowLongPtrW(g_marks[i], GWL_EXSTYLE, nx);
+            SetWindowPos(g_marks[i], nullptr, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        }
+    }
+}
 static void NotifyMarkerEvent(const char *fn, int taskIdx, int x, int y) {
     if (!g_w) return;
     char buf[160];
@@ -1118,6 +1131,9 @@ static LRESULT CALLBACK MarkWndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case WM_PAINT: { PAINTSTRUCT ps; BeginPaint(h, &ps); EndPaint(h, &ps); return 0; }
         case WM_ERASEBKGND: return 1;
         case WM_NCHITTEST: return g_markerDragOn ? HTCLIENT : HTTRANSPARENT;
+        case WM_CAPTURECHANGED:
+            g_markerDragging = -1; g_markerDragTask = -1;
+            return 0;
         case WM_LBUTTONDOWN:
             if (g_markerDragOn) {
                 for (int i = 0; i < 8; i++) if (g_marks[i] == h) {
@@ -1126,6 +1142,8 @@ static LRESULT CALLBACK MarkWndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
                     RECT rc; GetWindowRect(h, &rc);
                     g_markerDragDX = pt.x - rc.left; g_markerDragDY = pt.y - rc.top;
                     SetCapture(h);
+                    // 立刻通知前端：已抓住小圆圈，停掉「拖屏落点」判定，避免松手瞬间误改别的任务
+                    NotifyMarkerEvent("__onMarkerGrab", g_markerDragTask, pt.x, pt.y);
                     return 0;
                 }
             }
@@ -1147,10 +1165,10 @@ static LRESULT CALLBACK MarkWndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             break;
         case WM_LBUTTONUP:
             if (g_markerDragging >= 0 && GetCapture() == h) {
-                ReleaseCapture();
-                int ti = g_markerDragTask;
-                g_markerDragging = -1; g_markerDragTask = -1;
+                int ti = g_markerDragTask;   // 先取出来：ReleaseCapture 会同步触发 WM_CAPTURECHANGED 清状态
                 RECT rc; GetWindowRect(h, &rc);
+                ReleaseCapture();
+                g_markerDragging = -1; g_markerDragTask = -1;
                 int w = MarkW();
                 NotifyMarkerEvent("__onMarkerMoved", ti, rc.left + w / 2, rc.top + w / 2);
                 return 0;
@@ -1578,6 +1596,8 @@ static void CreateOverlay() {
     mc.lpszClassName = L"FeigeMarkClass";
     RegisterClassExW(&mc);
     for (int i = 0; i < 8; i++) {
+        // 注意：不能带 WS_EX_TRANSPARENT（它会让鼠标消息直接穿透、圆圈根本收不到按下）；
+        // 平时穿透由 WM_NCHITTEST 返回 HTTRANSPARENT 实现，「设置位置」开启时改为 HTCLIENT 即可拖动
         g_marks[i] = CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT,
             L"FeigeMarkClass", L"", WS_POPUP,
@@ -1791,6 +1811,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     w.bind("setMarkerDrag", [](std::string args) -> std::string {
         g_markerDragOn = ArgIsOn(args);
         if (!g_markerDragOn) { g_markerDragging = -1; g_markerDragTask = -1; }
+        SetMarksHit(g_markerDragOn);
         UpdateMarkers();
         return "null";
     });
