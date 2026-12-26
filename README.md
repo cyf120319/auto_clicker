@@ -16,7 +16,7 @@ Windows / WebView2 版连点器源码，按版本目录存放：
 | `WebView2.h` / `EventToken.h` | WebView2 SDK 头文件 |
 | `.wvver` | 所需 WebView2 Runtime 版本 |
 | `*_test.cpp` | 解析 / 点击 / 列表 / 悬浮窗单元测试 |
-| `FeigeSuperClicker.ico.b64` | 图标文件的 Base64 文本（编译脚本会自动还原） |
+| `FeigeSuperClicker.ico` | 程序图标 |
 
 ## 编译
 
@@ -27,8 +27,8 @@ build.bat 1.1
 build.bat 1.0
 ```
 
-脚本会自动把 `.ico.b64` 还原为 `FeigeSuperClicker.ico`，再执行 `windres` + `g++` 生成
-`FeigeSuperClicker.exe` 与 `parse_test.exe`。运行 exe 需要同目录的 `WebView2Loader.dll`、
-`.wvver` 以及系统已安装 WebView2 Runtime。
+脚本执行 `windres` + `g++` 生成 `FeigeSuperClicker.exe` 与 `parse_test.exe`。运行 exe 需要同目录的
+`WebView2Loader.dll`、`.wvver` 以及系统已安装 WebView2 Runtime（运行库 DLL 未纳入本仓库，
+可从已安装的版本目录复制，或自行从微软官网获取 WebView2Loader）。
 
 EXE 编译产物与发行由仓库所有者自行管理，本仓库仅保存源码与编译脚本。
