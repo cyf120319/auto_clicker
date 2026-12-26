@@ -751,7 +751,8 @@ static bool  g_markerOn = false;      // 定点标记默认关闭（设置里可
 static bool  g_marksMade = false;
 static int   OvPx(int v);          // 前置声明（定义在下面悬浮窗小节）
 static void  OvPush(HWND h, HDC mdc, int W, int H);
-static int   MarkW() { return OvPx(26); }
+// 用奇数边长，保证圆心落在整数像素上，和定点坐标零偏差
+static int   MarkW() { return OvPx(26) | 1; }
 static COLORREF g_ovColor = RGB(249, 115, 22);  // 配色（文字/描边/状态灯）
 static int      g_ovOpacity = 0;                // 背景板不透明度 %（默认 0 = 全透明，只有文字）
 static HWND     g_listOv = nullptr;             // 连点列表悬浮窗
@@ -901,7 +902,7 @@ static void MarkRender(HWND h, int num) {
     HBRUSH fb = CreateSolidBrush(FILL);
     HPEN   rp = CreatePen(PS_SOLID, OvPx(2), COL);
     HGDIOBJ o1 = SelectObject(mdc, fb), o2 = SelectObject(mdc, rp);
-    Ellipse(mdc, OvPx(2), OvPx(2), W - OvPx(2), H - OvPx(2));
+    Ellipse(mdc, OvPx(2), OvPx(2), W - OvPx(2) - 1, H - OvPx(2) - 1);
     SelectObject(mdc, o1); SelectObject(mdc, o2);
     DeleteObject(fb); DeleteObject(rp);
     HFONT f = CreateFontW(-OvPx(13), 0, 0, 0, FW_BOLD, FALSE, 0, 0, DEFAULT_CHARSET,
@@ -924,18 +925,68 @@ static void MarkRender(HWND h, int num) {
     OvPush(h, mdc, W, H);
     SelectObject(mdc, oldBmp); DeleteObject(bmp); DeleteDC(mdc); ReleaseDC(nullptr, screen);
 }
+static bool  g_markerDragOn = false;   // 「设置位置」开启时，小圆圈可拖动
+static int   g_markerDragging = -1;    // 正在拖动的圆圈序号（0..7）
+static int   g_markerDragTask = -1;    // 对应的任务下标
+static int   g_markerDragDX = 0, g_markerDragDY = 0;
+static int   g_markerTaskIdx[8] = {0}; // 圆圈序号 → 任务下标
+static void NotifyMarkerEvent(const char *fn, int taskIdx, int x, int y) {
+    if (!g_w) return;
+    char buf[160];
+    snprintf(buf, sizeof(buf), "window.%s(%d,%d,%d)", fn, taskIdx, x, y);
+    std::string js(buf);
+    g_w->dispatch([js] { g_w->eval(js); });
+}
 static LRESULT CALLBACK MarkWndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
         case WM_PAINT: { PAINTSTRUCT ps; BeginPaint(h, &ps); EndPaint(h, &ps); return 0; }
         case WM_ERASEBKGND: return 1;
-        case WM_NCHITTEST: return HTTRANSPARENT;   // 纯展示，永远点击穿透
+        case WM_NCHITTEST: return g_markerDragOn ? HTCLIENT : HTTRANSPARENT;
+        case WM_LBUTTONDOWN:
+            if (g_markerDragOn) {
+                for (int i = 0; i < 8; i++) if (g_marks[i] == h) {
+                    g_markerDragging = i; g_markerDragTask = g_markerTaskIdx[i];
+                    POINT pt; GetCursorPos(&pt);
+                    RECT rc; GetWindowRect(h, &rc);
+                    g_markerDragDX = pt.x - rc.left; g_markerDragDY = pt.y - rc.top;
+                    SetCapture(h);
+                    return 0;
+                }
+            }
+            break;
+        case WM_MOUSEMOVE:
+            if (g_markerDragging >= 0 && GetCapture() == h) {
+                POINT pt; GetCursorPos(&pt);
+                int w = MarkW();
+                SetWindowPos(h, HWND_TOPMOST, pt.x - g_markerDragDX, pt.y - g_markerDragDY,
+                             0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                static DWORD lastTick = 0; DWORD now = GetTickCount();
+                if (now - lastTick > 50) {
+                    lastTick = now;
+                    NotifyMarkerEvent("__onMarkerLive", g_markerDragTask,
+                                      pt.x - g_markerDragDX + w / 2, pt.y - g_markerDragDY + w / 2);
+                }
+                return 0;
+            }
+            break;
+        case WM_LBUTTONUP:
+            if (g_markerDragging >= 0 && GetCapture() == h) {
+                ReleaseCapture();
+                int ti = g_markerDragTask;
+                g_markerDragging = -1; g_markerDragTask = -1;
+                RECT rc; GetWindowRect(h, &rc);
+                int w = MarkW();
+                NotifyMarkerEvent("__onMarkerMoved", ti, rc.left + w / 2, rc.top + w / 2);
+                return 0;
+            }
+            break;
     }
     return DefWindowProcW(h, m, w, l);
 }
 // 按任务顺序给「固定坐标」任务摆标记（序号 = 任务在列表里的序号，和列表悬浮窗一致）
 static void UpdateMarkers() {
     if (!g_marksMade) return;
-    if (!g_markerOn) {   // 开关关掉时把所有定点标记隐藏（之前漏了这层判断，开关形同虚设）
+    if (!g_markerOn && !g_markerDragOn) {   // 开关关掉且不在设置位置时全部隐藏
         for (int i = 0; i < 8; i++) if (g_marks[i]) ShowWindow(g_marks[i], SW_HIDE);
         return;
     }
@@ -947,6 +998,7 @@ static void UpdateMarkers() {
         if (!t.fixed) continue;
         int w = MarkW();
         int x = t.fx - w / 2, y = t.fy - w / 2;
+        g_markerTaskIdx[n] = (int)i;
         SetWindowPos(g_marks[n], HWND_TOPMOST, x, y, w, w, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         MarkRender(g_marks[n], (int)i + 1);
         n++;
@@ -1549,6 +1601,13 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     w.bind("setMarker", [](std::string args) -> std::string {
         g_markerOn = ArgIsOn(args);
         SaveOverlayCfg();
+        UpdateMarkers();
+        return "null";
+    });
+    // 「设置位置」打开时让屏幕上的小圆圈可拖动（不写盘、默认关）
+    w.bind("setMarkerDrag", [](std::string args) -> std::string {
+        g_markerDragOn = ArgIsOn(args);
+        if (!g_markerDragOn) { g_markerDragging = -1; g_markerDragTask = -1; }
         UpdateMarkers();
         return "null";
     });

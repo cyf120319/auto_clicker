@@ -841,14 +841,26 @@ function applyPosPickStyle(){
   btn.classList.toggle('ghost',!posPickOn);
   btn.classList.toggle('start',posPickOn);
 }
-function applyPosPick(x,y){
-  const sel=document.querySelector('.task-card.sel');
-  if(!sel){ toast('请先选中一张任务卡'); return; }
+function applyPosPick(x,y,card){
+  const c = card || document.querySelector('.task-card.sel') || document.querySelector('.task-card');
+  if(!c){ toast('请先添加一条任务'); return; }
   setSeg('#posSeg','fix');
-  sel.dataset.fixed=1; sel.dataset.fx=x; sel.dataset.fy=y;
+  c.dataset.fixed=1; c.dataset.fx=x; c.dataset.fy=y;
+  document.querySelectorAll('.task-card').forEach(r=>r.classList.remove('sel'));
+  c.classList.add('sel'); selRow(c);
   syncParamsToSelected(); pushState();
   toast('已设定定点坐标 ('+x+', '+y+')');
 }
+/* C++ 拖动屏幕小圆圈时回调：不需要先选中任务卡，直接按圆圈序号写回对应任务 */
+window.__onMarkerLive=function(idx,x,y){
+  posIgnoreUntil=Date.now()+2000; posDrag=false;
+  $('statusText').textContent='📍 实时坐标 ('+x+', '+y+') · 松开鼠标设定定点';
+};
+window.__onMarkerMoved=function(idx,x,y){
+  posIgnoreUntil=Date.now()+400; posDownPrev=false; posDrag=false;
+  const cards=[...document.querySelectorAll('.task-card')];
+  applyPosPick(x,y, cards[idx>=0&&idx<cards.length?idx:0]);
+};
 function togglePosPick(){
   if(!currentPlan){ toast('请先选择或新建一个方案'); return; }
   posPickOn=!posPickOn;
@@ -857,6 +869,7 @@ function togglePosPick(){
   const btn=$('posPickBtn');
   applyPosPickStyle();
   btn.textContent=posPickOn?'📍 设置位置中…':'📍 设置位置';
+  if(window.setMarkerDrag) window.setMarkerDrag(posPickOn?1:0);
   if(posPickOn){
     const tick=()=>{
       if(!posPickOn) return;
@@ -864,8 +877,8 @@ function togglePosPick(){
         window.getMouseState().then(s=>{
           if(!posPickOn||!s) return;
           const p=s.split(','), x=+p[0], y=+p[1], down=p[2]==='1';
-          $('statusText').textContent='📍 实时坐标 ('+x+', '+y+') · 按住左键拖到目标位置松开';
           if(Date.now()<posIgnoreUntil){ posDownPrev=down; return; }
+          $('statusText').textContent='📍 实时坐标 ('+x+', '+y+') · 拖动屏幕小圆圈或按住左键拖到目标位置松开';
           if(down && !posDownPrev){ posDrag=true; posDragX=x; posDragY=y; posDownAt=Date.now(); }
           else if(down && posDrag && Date.now()-posDownAt>450 &&
                   Math.abs(x-posDragX)<=8 && Math.abs(y-posDragY)<=8){
@@ -885,7 +898,7 @@ function togglePosPick(){
       }
     };
     tick(); posLiveTimer=setInterval(tick,60);
-    toast('设置位置已开启 · 按住鼠标左键拖到目标位置后松开');
+    toast('设置位置已开启 · 拖动屏幕小圆圈到目标位置即可');
   } else {
     clearInterval(posLiveTimer); posLiveTimer=null;
     $('statusText').textContent=running?'运行中 · 正在连点…':'就绪';
