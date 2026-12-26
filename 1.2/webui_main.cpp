@@ -336,37 +336,42 @@ static std::string ProbeWindowAt(int fx, int fy) {
     }
     return WToUtf8(cls) + " | " + WToUtf8(ttl[0] ? ttl : L"(无标题)") + " | " + (proc.empty() ? "?" : proc);
 }
-// 物理移动鼠标到绝对坐标再点（兼容不吃后台消息的程序）
-static void SendMouseClickAt(WORD vk, int fx, int fy, int ox = -1, int oy = -1, bool restore = false, int hold = 10) {
+// 同步把物理光标移到绝对坐标，并补发一条 SendInput 移动事件给游戏/程序。
+// 只用 SendInput(MOVE|ABSOLUTE) 时移动是异步入队的：间隔短时下一条 GetCursorPos
+// 可能还读到旧坐标，导致「原处」被污染、弹回失效；SetCursorPos 让光标立刻到位。
+static void MoveCursorAbs(int x, int y) {
     int cx = GetSystemMetrics(SM_CXSCREEN), cy = GetSystemMetrics(SM_CYSCREEN);
     if (cx < 2) cx = 2; if (cy < 2) cy = 2;
-    if (fx < 0) fx = 0; if (fy < 0) fy = 0;
-    if (fx > cx - 1) fx = cx - 1; if (fy > cy - 1) fy = cy - 1;
-    DWORD ax = (DWORD)(( (long long)fx * 65535) / (cx - 1));
-    DWORD ay = (DWORD)(( (long long)fy * 65535) / (cy - 1));
-    DWORD dn = (vk == VK_LBUTTON) ? MOUSEEVENTF_LEFTDOWN : (vk == VK_RBUTTON) ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_MIDDLEDOWN;
-    DWORD up = (vk == VK_LBUTTON) ? MOUSEEVENTF_LEFTUP   : (vk == VK_RBUTTON) ? MOUSEEVENTF_RIGHTUP   : MOUSEEVENTF_MIDDLEUP;
+    if (x < 0) x = 0; if (x > cx - 1) x = cx - 1;
+    if (y < 0) y = 0; if (y > cy - 1) y = cy - 1;
     INPUT mv = {0}; mv.type = INPUT_MOUSE;
     mv.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE;
-    mv.mi.dx = ax; mv.mi.dy = ay;
+    mv.mi.dx = (DWORD)(((long long)x * 65535) / (cx - 1));
+    mv.mi.dy = (DWORD)(((long long)y * 65535) / (cy - 1));
+    SendInput(1, &mv, sizeof(INPUT));
+    // 绝对坐标归一化在高分辨率下会有几像素往返误差，最后用 SetCursorPos 精确落位
+    SetCursorPos(x, y);
+}
+// 物理移动鼠标到绝对坐标再点（兼容不吃后台消息的程序）
+static void SendMouseClickAt(WORD vk, int fx, int fy, int ox = -1, int oy = -1, bool restore = false, int hold = 10) {
+    DWORD dn = (vk == VK_LBUTTON) ? MOUSEEVENTF_LEFTDOWN : (vk == VK_RBUTTON) ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_MIDDLEDOWN;
+    DWORD up = (vk == VK_LBUTTON) ? MOUSEEVENTF_LEFTUP   : (vk == VK_RBUTTON) ? MOUSEEVENTF_RIGHTUP   : MOUSEEVENTF_MIDDLEUP;
     INPUT dIn = {0}; dIn.type = INPUT_MOUSE; dIn.mi.dwFlags = dn;
     INPUT uIn = {0}; uIn.type = INPUT_MOUSE; uIn.mi.dwFlags = up;
+    MoveCursorAbs(fx, fy);
     if (hold > 0) {
-        INPUT md[2] = {mv, dIn};
-        SendInput(2, md, sizeof(INPUT));
+        SendInput(1, &dIn, sizeof(INPUT));
         if (hold > 1) Sleep(hold);          // 按住 hold ms 再松开
         SendInput(1, &uIn, sizeof(INPUT));
     } else {
-        INPUT in[3] = {mv, dIn, uIn};
-        SendInput(3, in, sizeof(INPUT));
+        INPUT du[2] = {dIn, uIn};
+        SendInput(2, du, sizeof(INPUT));
     }
     if (restore && ox >= 0 && oy >= 0) {   // 点完立刻回到原来的位置，物理鼠标不会被钉在定点上
-        INPUT back; ZeroMemory(&back, sizeof(back));
-        back.type = INPUT_MOUSE;
-        back.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE;
-        back.mi.dx = (DWORD)(((long long)ox * 65535) / (cx - 1));
-        back.mi.dy = (DWORD)(((long long)oy * 65535) / (cy - 1));
-        SendInput(1, &back, sizeof(INPUT));
+        MoveCursorAbs(ox, oy);
+        // 输入队列积压时再校正一次，确保确实回到原处
+        POINT now = {0, 0}; GetCursorPos(&now);
+        if (abs(now.x - ox) > 2 || abs(now.y - oy) > 2) SetCursorPos(ox, oy);
     }
 }
 
@@ -374,6 +379,9 @@ static void SendMouseClickAt(WORD vk, int fx, int fy, int ox = -1, int oy = -1, 
 static DWORD WINAPI WorkerThread(LPVOID) {
     // 循环执行开启：无限轮；关闭：只跑 g_loopCount 轮整份任务列表
     const int maxRounds = g_loop ? -1 : (g_loopCount > 0 ? g_loopCount : 1);
+    // 启动瞬间记录一次「原处」：整段连点都回到这个基准点，
+    // 不再每次点击前 GetCursorPos（回弹一旦有延迟就会把定点误当成原处，越跑越不回）
+    POINT origin = {0, 0}; GetCursorPos(&origin);
     int round = 0;
     while (g_running && (maxRounds < 0 || round < maxRounds)) {
         // 取一份快照再遍历，避免与 UI 线程改写 g_tasks 冲突
@@ -384,8 +392,7 @@ static DWORD WINAPI WorkerThread(LPVOID) {
             bool fixedMouse = t.fixed && (t.vk == VK_LBUTTON || t.vk == VK_RBUTTON || t.vk == VK_MBUTTON);
             for (int i = 0; i < t.cnt && g_running; i++) {
                 if (fixedMouse) {
-                    POINT cur = {0, 0}; GetCursorPos(&cur);
-                    SendMouseClickAt((WORD)t.vk, t.fx, t.fy, cur.x, cur.y, t.back != 0, t.hold);   // back=1 点完弹回原处
+                    SendMouseClickAt((WORD)t.vk, t.fx, t.fy, origin.x, origin.y, t.back != 0, t.hold);   // back=1 点完弹回原处
                 }
                 else            SendKeyPress((WORD)t.vk, t.ctrl != 0, t.alt != 0, t.shift != 0, t.hold);
                 Sleep(t.itv > t.hold ? t.itv - t.hold : 1);   // 按住时长算在间隔内，周期仍约 = itv
