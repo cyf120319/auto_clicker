@@ -15,7 +15,8 @@
 #include <dwmapi.h>
 #include <mmsystem.h>
 #include <winhttp.h>   // 感谢名单：从 GitHub 拉取
-#include <psapi.h>     // K32GetProcessMemoryInfo（内存优化前后统计）
+#include <psapi.h>     // GetProcessMemoryInfo / EnumProcesses / EmptyWorkingSet（内存优化）
+#include <shellapi.h>  // ShellExecuteExW（PCL2 式提权命令行内存优化）
 #include <ctime>
 #include <string>
 #include <vector>
@@ -660,6 +661,9 @@ static std::string GetSysInfo() {
 }
 
 // ---------------- 1.2：内存优化 / 感谢名单（网络拉取 + 本地缓存） ----------------
+// 内存优化按 PCL2 启动器的做法：SeProfileSingleProcessPrivilege 提权 →
+// NtSetSystemInformation(SystemMemoryListInformation) 清待机列表 → 清空各进程工作集 →
+// 用 GlobalMemoryStatusEx 计算可用内存变化。无管理员权限时按 PCL2 的 --memory 方式提权重试。
 static size_t ProcessWorkingSetBytes() {
     PROCESS_MEMORY_COUNTERS pmc = {};
     pmc.cb = sizeof(pmc);
@@ -667,14 +671,89 @@ static size_t ProcessWorkingSetBytes() {
         return pmc.WorkingSetSize;
     return 0;
 }
-static std::string OptimizeMemory() {
-    size_t before = ProcessWorkingSetBytes();
-    // 释放本进程工作集（把不常用页交还系统，不终止任何线程、不影响连点）
+typedef LONG (NTAPI *NtSetSystemInformationFn)(ULONG, PVOID, ULONG);
+static bool EnableMemoryOptimizePrivilege() {
+    HANDLE tok = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &tok)) return false;
+    TOKEN_PRIVILEGES tp = {}; LUID luid = {}; bool ok = false;
+    if (LookupPrivilegeValueW(nullptr, L"SeProfileSingleProcessPrivilege", &luid)) {
+        tp.PrivilegeCount = 1;
+        tp.Privileges[0].Luid = luid;
+        tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+        ok = AdjustTokenPrivileges(tok, FALSE, &tp, sizeof(tp), nullptr, nullptr)
+             && GetLastError() == ERROR_SUCCESS;
+    }
+    CloseHandle(tok);
+    return ok;
+}
+// 返回成功的操作数；-1 表示拿不到 ntdll 接口
+static int PurgeStandbyLists() {
+    HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    if (!ntdll) return -1;
+    auto fn = (NtSetSystemInformationFn)GetProcAddress(ntdll, "NtSetSystemInformation");
+    if (!fn) return -1;
+    const ULONG SystemMemoryListInformation = 80;   // SYSTEM_MEMORY_LIST_INFORMATION
+    int cmds[] = { 4, 5 };   // MemoryPurgeStandbyList / MemoryPurgeLowPriorityStandbyList
+    int ok = 0;
+    for (int i = 0; i < 2; i++) {
+        int c = cmds[i];
+        if (fn(SystemMemoryListInformation, &c, sizeof(c)) >= 0) ok++;
+    }
+    return ok;
+}
+static void EmptyAllWorkingSets() {
+    DWORD pids[4096] = {}, need = 0;
+    if (!EnumProcesses(pids, sizeof(pids), &need)) return;
+    for (DWORD i = 0; i < need / sizeof(DWORD); i++) {
+        if (!pids[i]) continue;
+        HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA, FALSE, pids[i]);
+        if (!h) continue;   // 系统/受保护进程打不开，跳过即可
+        EmptyWorkingSet(h);
+        SetProcessWorkingSetSize(h, (SIZE_T)-1, (SIZE_T)-1);
+        CloseHandle(h);
+    }
+}
+static bool RequestElevatedMemoryOptimize() {
+    wchar_t exe[MAX_PATH] = {};
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    SHELLEXECUTEINFOW si = {};
+    si.cbSize = sizeof(si);
+    si.fMask = SEE_MASK_NOASYNC;
+    si.lpVerb = L"runas";
+    si.lpFile = exe;
+    si.lpParameters = L"--memory";
+    si.nShow = SW_HIDE;
+    return ShellExecuteExW(&si) == TRUE;
+}
+static std::string OptimizeMemory(bool allowElevate = true) {
+    MEMORYSTATUSEX a = {}, b = {};
+    a.dwLength = b.dwLength = sizeof(MEMORYSTATUSEX);
+    GlobalMemoryStatusEx(&a);
+    size_t ownBefore = ProcessWorkingSetBytes();
+
+    bool priv = EnableMemoryOptimizePrivilege();
+    int purged = PurgeStandbyLists();          // 系统级：清待机列表（PCL2 核心）
+    EmptyAllWorkingSets();                     // 各进程工作集交还系统
     SetProcessWorkingSetSize(GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1);
-    size_t after = ProcessWorkingSetBytes();
-    double freed = (before > after) ? (double)(before - after) / 1048576.0 : 0.0;
-    char buf[160];
-    snprintf(buf, sizeof(buf), "已优化 %.1f MB · 当前占用 %.1f MB", freed, after / 1048576.0);
+
+    GlobalMemoryStatusEx(&b);
+    size_t ownAfter = ProcessWorkingSetBytes();
+    double ownFreed = (ownBefore > ownAfter) ? (double)(ownBefore - ownAfter) / 1048576.0 : 0.0;
+    long long delta = ((long long)b.ullAvailPhys - (long long)a.ullAvailPhys) / (1024 * 1024);
+    long long avail = (long long)b.ullAvailPhys / (1024 * 1024);
+    char buf[200];
+    if (purged > 0) {
+        if (delta > 0)
+            snprintf(buf, sizeof(buf), "内存优化完成 · 可用内存增加 %lld MB · 目前剩余 %lld MB", delta, avail);
+        else
+            snprintf(buf, sizeof(buf), "内存优化完成 · 已清理待机列表与工作集 · 剩余 %lld MB", avail);
+    } else {
+        // 没有 SeProfileSingleProcessPrivilege（未以管理员运行）：学 PCL2 用命令行提权重试
+        if (allowElevate && RequestElevatedMemoryOptimize())
+            snprintf(buf, sizeof(buf), "正在以管理员权限进行内存优化（请允许 UAC 提示）");
+        else
+            snprintf(buf, sizeof(buf), "需管理员权限进行系统级优化 · 已清理工作集 %.1f MB", ownFreed);
+    }
     return buf;
 }
 
@@ -1585,6 +1664,13 @@ static void KillOtherInstances() {
 }
 
 int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
+    // PCL2 式命令行内存优化：以管理员权限带 --memory 启动的实例只清理一次就退出
+    LPWSTR cmdline = GetCommandLineW();
+    if (cmdline && wcsstr(cmdline, L"--memory")) {
+        OptimizeMemory(false);
+        return 0;
+    }
+
     // 把系统定时器精度提到 1ms：默认 Sleep 粒度约 15.6ms，
     // 会让「按键间隔 100ms」实际变成 115ms 左右（连点明显偏慢）。
     timeBeginPeriod(1);

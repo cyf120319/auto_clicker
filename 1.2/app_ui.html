@@ -123,6 +123,20 @@ input.sel:focus{border-color:var(--org);box-shadow:0 0 0 3px rgba(var(--org-rgb)
 .thanks-box{max-height:340px;overflow:auto;padding:12px 14px;border-radius:10px;
   background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.08);
   font-size:13px;line-height:1.75;color:var(--txt);white-space:pre-wrap;word-break:break-word}
+/* 名单框滚动条跟随主题配色，不要系统白底滚动条 */
+.thanks-box::-webkit-scrollbar{width:8px}
+.thanks-box::-webkit-scrollbar-track{background:rgba(255,255,255,.03);border-radius:99px}
+.thanks-box::-webkit-scrollbar-thumb{background:rgba(var(--org-rgb),.45);border-radius:99px}
+.thanks-box::-webkit-scrollbar-thumb:hover{background:rgba(var(--org-rgb),.7)}
+#thanksMask .modal{width:600px;max-width:92vw}   /* 感谢名单弹窗加宽 */
+#thanksMask .thanks-bar{margin-bottom:12px}      /* 刷新按钮与下方说明留出间隔 */
+.thanks-card{display:flex;align-items:center;gap:12px;padding:8px 6px;border-bottom:1px solid rgba(255,255,255,.06)}
+.thanks-card:last-child{border-bottom:none}
+.thanks-av{width:38px;height:38px;flex:none;border-radius:50%;object-fit:cover;
+  background:rgba(var(--org-rgb),.18);border:1px solid rgba(var(--org-rgb),.45);
+  display:flex;align-items:center;justify-content:center;font-size:15px;color:var(--org2);font-weight:600}
+.thanks-name{font-size:13px;color:var(--txt)}
+.thanks-empty{color:var(--faint);font-size:12.5px}
 .thanks-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px}
 .thanks-time{font-size:11.5px;color:var(--faint)}
 .divider{height:1px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.12),transparent);margin:13px 0}
@@ -201,6 +215,8 @@ html.drag-mode .task-card:hover,html.drag-mode .trow:hover{background:rgba(255,2
 input.dis{opacity:.35;pointer-events:none;cursor:not-allowed}
 .capbtn.dis{opacity:.32;filter:grayscale(.85);pointer-events:none;cursor:not-allowed}
 #paramBody.dis{pointer-events:none;opacity:.55}
+/* 子元素若显式 pointer-events:auto 会绕过父级 none，禁用时必须一并关掉 */
+#paramBody.dis .unit.clickable{pointer-events:none;cursor:not-allowed}
 .switem.dis,.cbtn.dis{pointer-events:none;cursor:not-allowed;opacity:.32;filter:grayscale(.85)}
 #paramBody.dis input{cursor:not-allowed}
 .oprow .gap{flex:1}
@@ -296,7 +312,7 @@ select.sel{appearance:none;-webkit-appearance:none;cursor:pointer}
     <div class="thanks-box" id="thanksText">加载中…</div>
     <div class="thanks-bar">
       <div class="thanks-time" id="thanksTime"></div>
-      <div class="btn ghost" style="height:32px;padding:0 14px;font-size:12px" onclick="refreshThanksUI()">🔄 刷新名单</div>
+      <div class="btn ghost" style="height:32px;padding:0 14px;font-size:12px" onclick="refreshThanksUI()">⟳ 刷新名单</div>
     </div>
     <div class="mhint">名单从 GitHub 文件读取，每次打开软件自动刷新并缓存到本地；断网时显示上次缓存。</div>
   </div>
@@ -829,6 +845,7 @@ function setFieldMs(id, ms){
 let unitMenuFor=null;
 function closeUnitMenu(){ $('unitMenu').classList.remove('show'); unitMenuFor=null; }
 function toggleUnitMenu(id, el){
+  if(!currentPlan){ closeUnitMenu(); return; }   // 未选方案时不给点开单位下拉
   const m=$('unitMenu');
   if(unitMenuFor===id){ closeUnitMenu(); return; }
   unitMenuFor=id;
@@ -947,6 +964,8 @@ function updatePlanBtns(){
   ['startBtn','capTask','capHot','loopRow','addBtn','posPickBtn','backRow',
    'hotkeyEdit','loopCount','planName'].forEach(id=>{ const el=$(id); if(el) el.classList.toggle('dis',dis); });
   const pb=$('paramBody'); if(pb) pb.classList.toggle('dis',dis);
+  if(dis) closeUnitMenu();   // 切到「无方案」时收起可能已打开的单位菜单
+  ['unitInterval','unitHold'].forEach(id=>{ const el=$(id); if(el) el.classList.toggle('dis',dis); });
   if(dis && document.activeElement && document.activeElement.classList &&
      document.activeElement.classList.contains('dis')) document.activeElement.blur();
 }
@@ -1310,18 +1329,58 @@ function doOptimizeMemory(){
   if(!window.optimizeMemory){ toast('当前版本不支持内存优化'); return; }
   window.optimizeMemory().then(s=>toast(s||'内存优化完成'));
 }
+/* 名单格式：每行「名字|头像」；头像可为完整 URL，或仓库 thanks/ 目录下的图片文件名。
+   # 开头为注释，无头像时显示名字首字圆形占位。 */
+const THANKS_RAW='https://raw.githubusercontent.com/cyf120319/auto_clicker/main/thanks/';
+function renderThanks(s){
+  const box=$('thanksText'); if(!box) return;
+  box.innerHTML=''; box.style.whiteSpace='normal';
+  const lines=(s||'').split(/\r?\n/).map(x=>x.trim())
+    .filter(x=>x && !x.startsWith('#') && !x.startsWith('<!--') && !/^暂无|^网络获取失败/.test(x));
+  if(!lines.length){
+    box.style.whiteSpace='pre-wrap';
+    box.textContent=/暂无缓存|网络获取失败/.test(s||'') ? s : '暂无名单 · 名单录入后会在这里显示';
+    return;
+  }
+  lines.forEach(l=>{
+    const p=l.split('|').map(x=>x.trim());
+    const name=(p[0]||'').replace(/^[-*·>]\s*/,'').replace(/^\*\*|\*\*$/g,'');
+    const av=p.length>1?p[1]:'';
+    if(!name) return;
+    const card=document.createElement('div'); card.className='thanks-card';
+    const ph=document.createElement('div'); ph.className='thanks-av';
+    ph.textContent=name.charAt(0);
+    card.appendChild(ph);
+    if(av){
+      const src=/^https?:\/\//i.test(av)?av:(THANKS_RAW+av.replace(/^\//,''));
+      const img=document.createElement('img'); img.className='thanks-av'; img.alt=name; img.src=src;
+      img.onerror=()=>{
+        if(!img.dataset.fallback){
+          img.dataset.fallback='1';
+          img.src='https://gh-proxy.org/'+src;
+        } else img.remove();   // 头像拉取失败时保留首字占位
+      };
+      card.insertBefore(img,ph); ph.style.display='none';
+      img.addEventListener('load',()=>{ ph.remove(); });
+    }
+    const nm=document.createElement('div'); nm.className='thanks-name'; nm.textContent=name;
+    card.appendChild(nm); box.appendChild(card);
+  });
+  if(!box.children.length){ box.style.whiteSpace='pre-wrap'; box.textContent='暂无名单'; }
+}
 function openThanks(){
   $('thanksMask').classList.add('show');
   $('thanksText').textContent='加载中…';
-  if(window.getThanks) window.getThanks().then(s=>{ $('thanksText').textContent=s||'暂无名单'; });
+  if(window.getThanks) window.getThanks().then(renderThanks);
   if(window.getThanksTime) window.getThanksTime().then(s=>{ $('thanksTime').textContent=s?('上次刷新：'+s):''; });
 }
 function closeThanks(){ $('thanksMask').classList.remove('show'); }
 function refreshThanksUI(){
   if(!window.refreshThanks) return;
+  $('thanksText').style.whiteSpace='pre-wrap';
   $('thanksText').textContent='正在从网络获取…';
   window.refreshThanks().then(s=>{
-    $('thanksText').textContent=s||'暂无名单';
+    renderThanks(s);
     if(window.getThanksTime) window.getThanksTime().then(t=>{ $('thanksTime').textContent=t?('上次刷新：'+t):''; });
     toast('感谢名单已刷新');
   });
