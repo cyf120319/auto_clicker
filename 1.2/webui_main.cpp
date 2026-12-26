@@ -777,10 +777,16 @@ static std::string FetchThanksFromGitHub() {
         WinHttpSetTimeouts(sess, 4000, 4000, 4000, 4000);
         HINTERNET conn = WinHttpConnect(sess, h.host, INTERNET_DEFAULT_HTTPS_PORT, 0);
         if (conn) {
-            HINTERNET req = WinHttpOpenRequest(conn, L"GET", h.path, nullptr,
+            // 加时间戳 + 强制回源，绕开 raw.githubusercontent / 镜像的 CDN 缓存，
+            // 保证「每次进入软件刷新」真的拿到 GitHub 上的最新名单
+            std::wstring qpath = std::wstring(h.path) + L"?t=" +
+                                 std::to_wstring((long long)time(nullptr));
+            HINTERNET req = WinHttpOpenRequest(conn, L"GET", qpath.c_str(), nullptr,
                                                WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
-                                               WINHTTP_FLAG_SECURE);
+                                               WINHTTP_FLAG_SECURE | WINHTTP_FLAG_REFRESH);
             if (req) {
+                WinHttpAddRequestHeaders(req, L"Cache-Control: no-cache", (ULONG)-1,
+                                         WINHTTP_ADDREQ_FLAG_ADD);
                 if (WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
                                        WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
                     WinHttpReceiveResponse(req, nullptr)) {
