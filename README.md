@@ -14,7 +14,6 @@ Windows / WebView2 版连点器源码，按版本目录存放：
 | `app.rc` | 资源脚本（含 `app_ui.html` 与图标） |
 | `webview.h` | WebView2 单头库 |
 | `WebView2.h` / `EventToken.h` | WebView2 SDK 头文件 |
-| `.wvver` | WebView2 Runtime 版本标记（非运行依赖） |
 | `*_test.cpp` | 解析 / 点击 / 列表 / 悬浮窗单元测试 |
 | `FeigeSuperClicker.ico` | 程序图标 |
 
