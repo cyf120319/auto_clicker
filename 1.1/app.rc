@@ -1,0 +1,9 @@
+#include <winuser.h>
+
+// 资源 ID 必须与 webui_main.cpp 中的 #define 保持一致，
+// 否则 windres 会把它存为“命名资源”，而 FindResource(MAKEINTRESOURCE(100)) 找不到 → 界面空白
+#define IDR_HTML       100
+#define IDI_APP_ICON   101
+
+IDI_APP_ICON  ICON   "FeigeSuperClicker.ico"
+IDR_HTML      RCDATA "app_ui.html"
