@@ -225,7 +225,7 @@ input.dis{opacity:.35;pointer-events:none;cursor:not-allowed}
 .sright{margin-left:auto;display:flex;gap:14px;align-items:center;color:var(--faint)}
 .toast{position:fixed;bottom:30px;left:50%;transform:translateX(-50%) translateY(20px);opacity:0;
   background:rgba(20,20,26,.95);border:1px solid rgba(var(--org-rgb),.4);color:var(--txt);
-  padding:10px 18px;border-radius:10px;font-size:12.5px;z-index:50;transition:.3s;pointer-events:none}
+  padding:10px 18px;border-radius:10px;font-size:12.5px;z-index:100;transition:.3s;pointer-events:none}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 
 /* ---------- v11：设置弹窗 / 固定位置点击 ---------- */
@@ -1324,9 +1324,10 @@ function closeSettings(){ $('setMask').classList.remove('show'); }
 /* ---------- 1.2：内存优化 / 感谢名单 ---------- */
 function doOptimizeMemory(){
   if(!window.optimizeMemory){ toast('当前版本不支持内存优化'); return; }
-  toast('开始内存优化…');           // 先给反馈，再执行（清理会占用一点时间）
-  setTimeout(()=>{ window.optimizeMemory().then(s=>toast(s||'内存优化完成')); }, 60);
+  toast('开始内存优化…');           // 先给反馈，后台线程执行，完成后回调结果
+  window.optimizeMemory();
 }
+window.__onMemOptDone=function(s){ toast(s||'内存优化完成'); };
 /* 名单格式：每行一个名字；# 开头为注释。不显示头像。 */
 function renderThanks(s){
   const box=$('thanksText'); if(!box) return;
@@ -1361,12 +1362,13 @@ function refreshThanksUI(){
   if(!window.refreshThanks) return;
   $('thanksText').style.whiteSpace='pre-wrap';
   $('thanksText').textContent='正在从网络获取…';
-  window.refreshThanks().then(s=>{
-    renderThanks(s);
-    if(window.getThanksTime) window.getThanksTime().then(t=>{ $('thanksTime').textContent=t?('上次刷新：'+t):''; });
-    toast('感谢名单已刷新');
-  });
+  window.refreshThanks();           // 后台拉取，不阻塞界面
 }
+window.__onThanksRefreshed=function(s){
+  renderThanks(s);
+  if(window.getThanksTime) window.getThanksTime().then(t=>{ $('thanksTime').textContent=t?('上次刷新：'+t):''; });
+  toast('感谢名单已刷新');
+};
 function renderSwatches(){
   const w=$('swatches'); if(!w) return;
   w.innerHTML='';

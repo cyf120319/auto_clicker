@@ -774,7 +774,7 @@ static std::string FetchThanksFromGitHub() {
         HINTERNET sess = WinHttpOpen(L"FeigeSuperClicker/1.2", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                                      WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
         if (!sess) continue;
-        WinHttpSetTimeouts(sess, 4000, 4000, 4000, 4000);
+        WinHttpSetTimeouts(sess, 3000, 3000, 3000, 3000);
         HINTERNET conn = WinHttpConnect(sess, h.host, INTERNET_DEFAULT_HTTPS_PORT, 0);
         if (conn) {
             // 加时间戳 + 强制回源，绕开 raw.githubusercontent / 镜像的 CDN 缓存，
@@ -1850,8 +1850,16 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
         return JsStr(std::to_string(p.x) + "," + std::to_string(p.y) + "," + std::to_string(down));
     });
     w.bind("getSysInfo", [](std::string) -> std::string { return JsStr(GetSysInfo()); });
-    // 1.2：内存优化（清理本进程工作集）
-    w.bind("optimizeMemory", [](std::string) -> std::string { return JsStr(OptimizeMemory()); });
+    // 1.2：内存优化（后台执行，完成后回 UI 线程提示，避免卡界面）
+    w.bind("optimizeMemory", [](std::string) -> std::string {
+        std::thread([]() {
+            std::string res = OptimizeMemory();
+            if (g_w) g_w->dispatch([res]() {
+                if (g_w) g_w->eval("window.__onMemOptDone && window.__onMemOptDone(" + JsStr(res) + ");");
+            });
+        }).detach();
+        return JsStr("");
+    });
     // 1.2：感谢名单（读缓存 / 手动刷新，缓存 data\thanks_cache.txt）
     w.bind("getThanks", [](std::string) -> std::string {
         std::string cache = ReadFileUtf8(ThanksCachePath());
@@ -1861,11 +1869,20 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     w.bind("getThanksTime", [](std::string) -> std::string {
         return JsStr(ReadFileUtf8(ThanksTimePath()));
     });
+    // 后台拉取，绝不能让 WinHTTP 阻塞 WebView2 的 UI 线程（否则点刷新就卡住）
     w.bind("refreshThanks", [](std::string) -> std::string {
-        std::string fresh = RefreshThanksCache();
-        if (!fresh.empty()) return JsStr(fresh);
-        std::string cache = ReadFileUtf8(ThanksCachePath());
-        return JsStr(cache.empty() ? "网络获取失败，暂无缓存名单。" : cache);
+        std::thread([]() {
+            std::string fresh = RefreshThanksCache();
+            std::string res = fresh;
+            if (res.empty()) {
+                res = ReadFileUtf8(ThanksCachePath());
+                if (res.empty()) res = "网络获取失败，暂无缓存名单。";
+            }
+            if (g_w) g_w->dispatch([res]() {
+                if (g_w) g_w->eval("window.__onThanksRefreshed && window.__onThanksRefreshed(" + JsStr(res) + ");");
+            });
+        }).detach();
+        return JsStr("");
     });
     w.bind("listConfigs", [](std::string) -> std::string { return JsStr(ListConfigs()); });
     w.bind("saveConfig", [](std::string args) -> std::string {
