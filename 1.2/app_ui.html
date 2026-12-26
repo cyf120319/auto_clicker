@@ -1327,7 +1327,8 @@ function closeSettings(){ $('setMask').classList.remove('show'); }
 /* ---------- 1.2：内存优化 / 感谢名单 ---------- */
 function doOptimizeMemory(){
   if(!window.optimizeMemory){ toast('当前版本不支持内存优化'); return; }
-  window.optimizeMemory().then(s=>toast(s||'内存优化完成'));
+  toast('开始内存优化…');           // 先给反馈，再执行（清理会占用一点时间）
+  setTimeout(()=>{ window.optimizeMemory().then(s=>toast(s||'内存优化完成')); }, 60);
 }
 /* 名单格式：每行「名字|头像」；头像可为完整 URL，或仓库 thanks/ 目录下的图片文件名。
    # 开头为注释，无头像时显示名字首字圆形占位。 */
@@ -1336,7 +1337,9 @@ function renderThanks(s){
   const box=$('thanksText'); if(!box) return;
   box.innerHTML=''; box.style.whiteSpace='normal';
   const lines=(s||'').split(/\r?\n/).map(x=>x.trim())
-    .filter(x=>x && !x.startsWith('#') && !x.startsWith('<!--') && !/^暂无|^网络获取失败/.test(x));
+    .filter(x=>x && !x.startsWith('#') && !x.startsWith('<!--') && !/^暂无|^网络获取失败/.test(x))
+    // 只认「名字|头像」或短名字；说明文字、URL、长句一律忽略，避免误渲染成卡片
+    .filter(x=>x.includes('|') || (x.length<=16 && !/https?:|[（()。，：：\/]/.test(x)));
   if(!lines.length){
     box.style.whiteSpace='pre-wrap';
     box.textContent=/暂无缓存|网络获取失败/.test(s||'') ? s : '暂无名单 · 名单录入后会在这里显示';
