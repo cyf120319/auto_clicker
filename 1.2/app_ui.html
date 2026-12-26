@@ -130,13 +130,10 @@ input.sel:focus{border-color:var(--org);box-shadow:0 0 0 3px rgba(var(--org-rgb)
 .thanks-box::-webkit-scrollbar-thumb:hover{background:rgba(var(--org-rgb),.7)}
 #thanksMask .modal{width:600px;max-width:92vw}   /* 感谢名单弹窗加宽 */
 #thanksMask .thanks-bar{margin-bottom:12px}      /* 刷新按钮与下方说明留出间隔 */
-.thanks-card{display:flex;align-items:center;gap:12px;padding:8px 6px;border-bottom:1px solid rgba(255,255,255,.06)}
-.thanks-card:last-child{border-bottom:none}
-.thanks-av{width:38px;height:38px;flex:none;border-radius:50%;object-fit:cover;
-  background:rgba(var(--org-rgb),.18);border:1px solid rgba(var(--org-rgb),.45);
-  display:flex;align-items:center;justify-content:center;font-size:15px;color:var(--org2);font-weight:600}
+.thanks-item{display:flex;align-items:center;gap:11px;padding:7px 6px;border-bottom:1px solid rgba(255,255,255,.06)}
+.thanks-item:last-child{border-bottom:none}
+.thanks-dot{width:7px;height:7px;flex:none;border-radius:50%;background:var(--org);box-shadow:0 0 8px rgba(var(--org-rgb),.6)}
 .thanks-name{font-size:13px;color:var(--txt)}
-.thanks-empty{color:var(--faint);font-size:12.5px}
 .thanks-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px}
 .thanks-time{font-size:11.5px;color:var(--faint)}
 .divider{height:1px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.12),transparent);margin:13px 0}
@@ -1330,44 +1327,26 @@ function doOptimizeMemory(){
   toast('开始内存优化…');           // 先给反馈，再执行（清理会占用一点时间）
   setTimeout(()=>{ window.optimizeMemory().then(s=>toast(s||'内存优化完成')); }, 60);
 }
-/* 名单格式：每行「名字|头像」；头像可为完整 URL，或仓库 thanks/ 目录下的图片文件名。
-   # 开头为注释，无头像时显示名字首字圆形占位。 */
-const THANKS_RAW='https://raw.githubusercontent.com/cyf120319/auto_clicker/main/thanks/';
+/* 名单格式：每行一个名字；# 开头为注释。不显示头像。 */
 function renderThanks(s){
   const box=$('thanksText'); if(!box) return;
   box.innerHTML=''; box.style.whiteSpace='normal';
   const lines=(s||'').split(/\r?\n/).map(x=>x.trim())
     .filter(x=>x && !x.startsWith('#') && !x.startsWith('<!--') && !/^暂无|^网络获取失败/.test(x))
-    // 只认「名字|头像」或短名字；说明文字、URL、长句一律忽略，避免误渲染成卡片
-    .filter(x=>x.includes('|') || (x.length<=16 && !/https?:|[（()。，：：\/]/.test(x)));
+    // 只认短名字；说明文字、URL、长句一律忽略（兼容旧格式「名字|头像」取 | 前半）
+    .filter(x=>x.split('|')[0].length<=16 && !/https?:|[（()。，：：\/]/.test(x.split('|')[0]));
   if(!lines.length){
     box.style.whiteSpace='pre-wrap';
     box.textContent=/暂无缓存|网络获取失败/.test(s||'') ? s : '暂无名单 · 名单录入后会在这里显示';
     return;
   }
   lines.forEach(l=>{
-    const p=l.split('|').map(x=>x.trim());
-    const name=(p[0]||'').replace(/^[-*·>]\s*/,'').replace(/^\*\*|\*\*$/g,'');
-    const av=p.length>1?p[1]:'';
+    const name=l.split('|')[0].trim().replace(/^[-*·>]\s*/,'').replace(/^\*\*|\*\*$/g,'');
     if(!name) return;
-    const card=document.createElement('div'); card.className='thanks-card';
-    const ph=document.createElement('div'); ph.className='thanks-av';
-    ph.textContent=name.charAt(0);
-    card.appendChild(ph);
-    if(av){
-      const src=/^https?:\/\//i.test(av)?av:(THANKS_RAW+av.replace(/^\//,''));
-      const img=document.createElement('img'); img.className='thanks-av'; img.alt=name; img.src=src;
-      img.onerror=()=>{
-        if(!img.dataset.fallback){
-          img.dataset.fallback='1';
-          img.src='https://gh-proxy.org/'+src;
-        } else img.remove();   // 头像拉取失败时保留首字占位
-      };
-      card.insertBefore(img,ph); ph.style.display='none';
-      img.addEventListener('load',()=>{ ph.remove(); });
-    }
-    const nm=document.createElement('div'); nm.className='thanks-name'; nm.textContent=name;
-    card.appendChild(nm); box.appendChild(card);
+    const it=document.createElement('div'); it.className='thanks-item';
+    const dot=document.createElement('span'); dot.className='thanks-dot';
+    const nm=document.createElement('span'); nm.className='thanks-name'; nm.textContent=name;
+    it.appendChild(dot); it.appendChild(nm); box.appendChild(it);
   });
   if(!box.children.length){ box.style.whiteSpace='pre-wrap'; box.textContent='暂无名单'; }
 }
