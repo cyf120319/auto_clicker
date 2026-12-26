@@ -28,6 +28,6 @@ build.bat 1.0
 ```
 
 脚本执行 `windres` + `g++` 生成 `FeigeSuperClicker.exe` 与 `parse_test.exe`。exe 内置 WebView2Loader，
-可单独运行，只需系统已安装 WebView2 Runtime，无需附带 dll 或其他文件。
+只需系统已安装 WebView2 Runtime。
 
 EXE 编译产物与发行由仓库所有者自行管理，本仓库仅保存源码与编译脚本。
