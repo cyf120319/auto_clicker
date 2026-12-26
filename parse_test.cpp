@@ -52,11 +52,16 @@ int main() {
     // v15：第 12 段 back=1 → 点完弹回原处；省略 → 默认停在定点(0)
     ParsePayload("TASK|\\xE9\\xBC\\xA0\\xE6\\xA0\\x87\\xE5\\xB7\\xA6\\xE9\\x94\\xAE||1|0|0|0|80|2|1|500|300|1;");
     check(g_tasks.size() == 1 && g_tasks[0].back == 1, "back=1 → 点完弹回原处");
-    // v18：第 13 段 hold（点击时长 ms）；省略时默认 30ms
+    // v1.1：第 13 段 hold（点击时长 ms）；省略时默认 10ms
     ParsePayload("TASK|hold||65|0|0|0|100|1|0|0|0|0|45;");
     check(g_tasks.size() == 1 && g_tasks[0].hold == 45, "点击时长 hold=45ms 正确解析");
     ParsePayload("TASK|old||65|0|0|0|100|1;");
-    check(g_tasks.size() == 1 && g_tasks[0].hold == 30, "省略点击时长时默认 30ms");
+    check(g_tasks.size() == 1 && g_tasks[0].hold == 10, "省略点击时长时默认 10ms");
+    // v1.1：HOTKEY 第 7 段 loopCount（关闭循环执行后跑几轮）
+    ParsePayload("HOTKEY|119|0|0|0|0|F8|7;");
+    check(g_hotkeyVk == 119 && g_loop == false && g_loopCount == 7, "关闭循环 + 循环次数 7 轮正确解析");
+    ParsePayload("HOTKEY|119|0|0|0|1|F8|3;");
+    check(g_loop == true && g_loopCount == 3, "循环执行开启时 loopCount 同步保存");
 
     // 旧格式（不带定点字段）仍兼容，fixed 默认 0
     ParsePayload("TASK|A||65|0|0|0|100|1;");

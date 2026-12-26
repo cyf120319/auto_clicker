@@ -1,4 +1,4 @@
-// 飞哥·超级连点器 — 正式版 1.0（WebView2 宿主）
+// 飞哥·超级连点器 — 正式版 1.1（WebView2 宿主）
 // 需要 Vista+ 的进程名查询接口（QueryFullProcessImageNameW）→ 先把 WINVER 抬上去
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0600
@@ -204,10 +204,11 @@ static std::wstring GetKeyName(WORD vk) {
 static volatile bool g_capturing = false;
 static volatile bool g_running = false;
 static bool g_loop = true;
+static int g_loopCount = 1;          // 关闭循环执行后，整份任务列表重复运行的轮数
 static HANDLE g_workerThread = NULL;
 
-static int g_hotkeyVk = VK_F10, g_hotkeyCtrl = 0, g_hotkeyAlt = 0, g_hotkeyShift = 0;
-static std::wstring g_hotkeyName = L"F10";   // 悬浮窗上显示的热键名
+static int g_hotkeyVk = VK_F8, g_hotkeyCtrl = 0, g_hotkeyAlt = 0, g_hotkeyShift = 0;
+static std::wstring g_hotkeyName = L"F8";   // 悬浮窗上显示的热键名
 
 // 由 vk + 修饰键拼出和界面一致的热键显示名
 static std::wstring BuildHotkeyName() {
@@ -223,7 +224,7 @@ static std::wstring BuildHotkeyName() {
 static void RefreshOverlay();
 static void UpdateMarkers();   // 定点标记刷新（定义在绘制小节）
 
-struct Task { int vk = 0, ctrl = 0, alt = 0, shift = 0, itv = 100, cnt = 1, hold = 30;
+struct Task { int vk = 0, ctrl = 0, alt = 0, shift = 0, itv = 100, cnt = 1, hold = 10;
               int fixed = 0, fx = 0, fy = 0; int back = 0;   // fixed=1→定点点击；back=1→点完把鼠标移回原位；hold=按住时长ms
               std::wstring disp; };               // 按键显示名（前端传来的），列表悬浮窗直接用它画，避免乱码
 static std::vector<Task> g_tasks;   // 由 g_taskCs 保护：UI 线程写入、工作线程读取
@@ -233,7 +234,7 @@ static void UnlockTasks() { LeaveCriticalSection(&g_taskCs); }
 static bool HasTasks()   { LockTasks(); bool e = !g_tasks.empty(); UnlockTasks(); return e; }
 
 // ---------------- 按键发送 ----------------
-static void SendKeyPress(WORD vk, bool ctrl, bool alt, bool shift, int hold = 30) {
+static void SendKeyPress(WORD vk, bool ctrl, bool alt, bool shift, int hold = 10) {
     std::vector<INPUT> dn, up;
     auto addKD = [&](WORD v, DWORD f) { INPUT ip = {0}; ip.type = INPUT_KEYBOARD; ip.ki.wVk = v; ip.ki.dwFlags = f; dn.push_back(ip); };
     auto addKU = [&](WORD v, DWORD f) { INPUT ip = {0}; ip.type = INPUT_KEYBOARD; ip.ki.wVk = v; ip.ki.dwFlags = f; up.push_back(ip); };
@@ -332,7 +333,7 @@ static std::string ProbeWindowAt(int fx, int fy) {
     return WToUtf8(cls) + " | " + WToUtf8(ttl[0] ? ttl : L"(无标题)") + " | " + (proc.empty() ? "?" : proc);
 }
 // 物理移动鼠标到绝对坐标再点（兼容不吃后台消息的程序）
-static void SendMouseClickAt(WORD vk, int fx, int fy, int ox = -1, int oy = -1, bool restore = false, int hold = 30) {
+static void SendMouseClickAt(WORD vk, int fx, int fy, int ox = -1, int oy = -1, bool restore = false, int hold = 10) {
     int cx = GetSystemMetrics(SM_CXSCREEN), cy = GetSystemMetrics(SM_CYSCREEN);
     if (cx < 2) cx = 2; if (cy < 2) cy = 2;
     if (fx < 0) fx = 0; if (fy < 0) fy = 0;
@@ -367,7 +368,10 @@ static void SendMouseClickAt(WORD vk, int fx, int fy, int ox = -1, int oy = -1, 
 
 // ---------------- 连点工作线程 ----------------
 static DWORD WINAPI WorkerThread(LPVOID) {
-    while (g_running) {
+    // 循环执行开启：无限轮；关闭：只跑 g_loopCount 轮整份任务列表
+    const int maxRounds = g_loop ? -1 : (g_loopCount > 0 ? g_loopCount : 1);
+    int round = 0;
+    while (g_running && (maxRounds < 0 || round < maxRounds)) {
         // 取一份快照再遍历，避免与 UI 线程改写 g_tasks 冲突
         std::vector<Task> snapshot;
         LockTasks(); snapshot = g_tasks; UnlockTasks();
@@ -376,7 +380,6 @@ static DWORD WINAPI WorkerThread(LPVOID) {
             bool fixedMouse = t.fixed && (t.vk == VK_LBUTTON || t.vk == VK_RBUTTON || t.vk == VK_MBUTTON);
             for (int i = 0; i < t.cnt && g_running; i++) {
                 if (fixedMouse) {
-                    // 后台投递：不移动物理鼠标；目标不收后台消息时才退回移动鼠标点击
                     POINT cur = {0, 0}; GetCursorPos(&cur);
                     SendMouseClickAt((WORD)t.vk, t.fx, t.fy, cur.x, cur.y, t.back != 0, t.hold);   // back=1 点完弹回原处
                 }
@@ -384,7 +387,7 @@ static DWORD WINAPI WorkerThread(LPVOID) {
                 Sleep(t.itv > t.hold ? t.itv - t.hold : 1);   // 按住时长算在间隔内，周期仍约 = itv
             }
         }
-        if (!g_loop) break;
+        round++;
         // 只有任务表为空时才让步，避免空转。
         // 有任务时不能再 Sleep，否则每轮会白多等这么久，实际间隔会变成 itv+60ms。
         if (snapshot.empty()) Sleep(100);
@@ -663,13 +666,17 @@ static void ParseSegment(const std::string &seg) {
     std::vector<std::string> f; std::string cur;
     for (char c : rest) { if (c == '|') { f.push_back(cur); cur.clear(); } else cur += c; }
     f.push_back(cur);
-    // HOTKEY|vk|ctrl|alt|shift|loop   （去掉首字段后共 5 段）
+    // HOTKEY|vk|ctrl|alt|shift|loop|display|loopCount
     if (type == "HOTKEY" && f.size() >= 5) {
         g_hotkeyVk = atoi(f[0].c_str()); g_hotkeyCtrl = atoi(f[1].c_str());
         g_hotkeyAlt = atoi(f[2].c_str()); g_hotkeyShift = atoi(f[3].c_str()); g_loop = atoi(f[4].c_str()) != 0;
         // 第 6 段是界面上显示的热键名（如「鼠标键5」），悬浮窗要跟着一起变
         if (f.size() >= 6 && !f[5].empty()) g_hotkeyName = Utf8ToW(f[5]);
         else g_hotkeyName = BuildHotkeyName();
+        // 第 7 段：关闭循环执行时整份任务列表跑几轮
+        g_loopCount = (f.size() >= 7) ? atoi(f[6].c_str()) : 1;
+        if (g_loopCount < 1) g_loopCount = 1;
+        if (g_loopCount > 99999) g_loopCount = 99999;
         RefreshOverlay();
     } else if (type == "TASK" && f.size() >= 8) {
         // TASK|key|name|vk|ctrl|alt|shift|itv|cnt[|fixed|fx|fy]
@@ -679,7 +686,7 @@ static void ParseSegment(const std::string &seg) {
             t.fixed = atoi(f[8].c_str()) ? 1 : 0;
             t.fx = atoi(f[9].c_str()); t.fy = atoi(f[10].c_str());
             t.back = (f.size() >= 12 && atoi(f[11].c_str()) == 1) ? 1 : 0;   // 点完弹回原处
-            t.hold = (f.size() >= 13) ? atoi(f[12].c_str()) : 30;             // 点击时长（按住 ms）
+            t.hold = (f.size() >= 13) ? atoi(f[12].c_str()) : 10;             // 点击时长（按住 ms）
             if (t.hold < 0) t.hold = 0; if (t.hold > 10000) t.hold = 10000;
         }
         if (!f[0].empty()) t.disp = Utf8ToW(f[0]);   // 按键显示名（浏览器里已验证的字符串）
@@ -1593,6 +1600,12 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     w.bind("getMousePos", [](std::string) -> std::string {
         POINT p; GetCursorPos(&p);
         return JsStr(std::to_string(p.x) + "," + std::to_string(p.y));
+    });
+    // 全局鼠标位置 + 左键状态：用于「设置位置」时跨窗口拖动设定定点坐标
+    w.bind("getMouseState", [](std::string) -> std::string {
+        POINT p; GetCursorPos(&p);
+        int down = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) ? 1 : 0;
+        return JsStr(std::to_string(p.x) + "," + std::to_string(p.y) + "," + std::to_string(down));
     });
     w.bind("getSysInfo", [](std::string) -> std::string { return JsStr(GetSysInfo()); });
     w.bind("listConfigs", [](std::string) -> std::string { return JsStr(ListConfigs()); });
