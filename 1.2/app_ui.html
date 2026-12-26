@@ -1,0 +1,1409 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>连点器 飞哥-超级优化</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:#0b0b0f; --card:rgba(255,255,255,.035); --card-brd:rgba(255,255,255,.08);
+  --field:#16161c; --field-brd:rgba(255,255,255,.09);
+  --txt:#f2f2f4; --dim:rgba(255,255,255,.42); --faint:rgba(255,255,255,.26);
+  /* 主配色（设置里改，同时作用于悬浮窗与连点器主界面） */
+  --org-rgb:249,115,22; --org:#f97316; --org2:#fb923c; --orgd:#ea580c;
+  --grad:linear-gradient(135deg,var(--org),var(--orgd));
+}
+body{background:var(--bg);color:var(--txt);font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+  width:100vw;height:100vh;display:flex;flex-direction:column;padding:0;overflow:hidden}
+.glow{position:fixed;border-radius:50%;filter:blur(130px);pointer-events:none}
+.glow.o{width:560px;height:560px;background:rgba(var(--org-rgb),.16);top:-180px;left:-120px}
+.glow.b{width:640px;height:640px;background:rgba(37,99,235,.14);bottom:-240px;right:-140px}
+
+.window{position:relative;z-index:2;flex:1;min-height:0;width:100%;display:flex;flex-direction:column;
+  background:rgba(16,16,22,.58);backdrop-filter:blur(52px) saturate(180%);
+  -webkit-backdrop-filter:blur(52px) saturate(180%);overflow:hidden}
+
+.titlebar{position:relative;overflow:hidden;display:flex;align-items:center;gap:10px;padding:13px 16px;
+  border-bottom:1px solid rgba(255,255,255,.14);
+  background:linear-gradient(180deg, rgba(255,255,255,.14), rgba(255,255,255,.03));
+  backdrop-filter:blur(30px) saturate(180%);-webkit-backdrop-filter:blur(30px) saturate(180%);
+  border-radius:0;cursor:default}
+.titlebar *{position:relative;z-index:1}
+.titlebar::before{content:'';position:absolute;inset:0;z-index:0;pointer-events:none;
+  background:linear-gradient(115deg, rgba(255,255,255,.22), rgba(255,255,255,0) 42%),
+             radial-gradient(120% 140% at 0% 0%, rgba(var(--org-rgb),.18), rgba(var(--org-rgb),0) 55%);}
+.logo{width:30px;height:30px;border-radius:9px;background:var(--grad);display:grid;place-items:center;font-size:15px;
+  box-shadow:0 4px 12px rgba(var(--org-rgb),.4)}
+.tname{font-size:14px;font-weight:600}.tname i{font-style:normal;color:var(--dim);font-weight:400;margin-left:2px}
+.vtag{font-size:10.5px;color:var(--dim);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.08);
+  padding:2px 8px;border-radius:6px;margin-left:2px}
+.wbtns{margin-left:auto;display:flex;gap:7px}
+.wbtn{width:34px;height:28px;border-radius:8px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.07);
+  display:grid;place-items:center;font-size:12px;color:var(--dim);cursor:pointer;transition:.18s}
+.wbtn:hover{background:rgba(255,255,255,.1);color:var(--txt)}
+.wbtn.x:hover{background:#e5484d;color:#fff;border-color:transparent}
+
+.body{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:16px 16px 18px;
+  display:flex;flex-direction:column;gap:14px}
+.body::-webkit-scrollbar{width:10px}
+.body::-webkit-scrollbar-track{background:transparent}
+.body::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:6px;
+  border:2px solid transparent;background-clip:content-box}
+.body::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.28);background-clip:content-box}
+.card{background:var(--card);border:1px solid var(--card-brd);border-radius:12px;padding:16px 18px}
+/* 未选中任务时：连点参数的组件保留默认大小，只变灰且不可编辑
+   （不能整块隐藏，否则整页高度会跳来跳去） */
+#paramBody{transition:opacity .18s}
+#paramBody.dim{opacity:.4;pointer-events:none;filter:grayscale(.35)}
+/* 副标题固定一行，避免提示文案换行把卡片顶高 */
+#paramSub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:560px}
+.chead{display:flex;align-items:center;gap:9px;margin-bottom:14px}
+.cico{width:26px;height:26px;border-radius:8px;background:rgba(var(--org-rgb),.14);border:1px solid rgba(var(--org-rgb),.25);
+  display:grid;place-items:center;font-size:12px;color:var(--org2)}
+.ctitle{font-size:13.5px;font-weight:600}
+.csub{font-size:11px;color:var(--faint);margin-top:1px}
+.cbtn{margin-left:auto;height:29px;padding:0 13px;border-radius:8px;font-size:12px;color:var(--dim);cursor:pointer;
+  background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);transition:.18s;display:flex;align-items:center;gap:5px}
+.cbtn:hover{color:var(--txt);background:rgba(255,255,255,.09)}
+.cbtn.accent{color:var(--org2);border-color:rgba(var(--org-rgb),.35);background:rgba(var(--org-rgb),.08)}
+.cbtn.accent:hover{background:rgba(var(--org-rgb),.16)}
+
+.frow{display:grid;gap:14px;margin-bottom:13px}
+.frow.c2{grid-template-columns:1fr 1fr}
+.frow.c3{grid-template-columns:1fr 1fr 1fr}
+.field label{display:block;font-size:11.5px;color:var(--dim);margin-bottom:6px}
+.field label em{font-style:normal;color:var(--faint);font-size:10.5px;margin-left:4px}
+.iwrap{position:relative}
+input.sel{width:100%;height:36px;border-radius:9px;background:var(--field);border:1px solid var(--field-brd);
+  color:var(--txt);font-size:13px;padding:0 12px;outline:none;transition:.18s;font-family:inherit}
+input.sel:hover{border-color:rgba(255,255,255,.18)}
+input.sel:focus{border-color:var(--org);box-shadow:0 0 0 3px rgba(var(--org-rgb),.15)}
+.unit{position:absolute;right:11px;top:50%;transform:translateY(-50%);font-size:11px;color:var(--faint);pointer-events:none}
+.unit.clickable{pointer-events:auto;cursor:pointer;padding:4px 6px;margin-right:-6px;border-radius:6px;transition:.15s}
+.unit.clickable:hover{color:var(--txt);background:rgba(255,255,255,.08)}
+.unit.clickable.on{color:var(--org2);background:rgba(var(--org-rgb),.12)}
+.unitmenu{position:fixed;z-index:90;display:none;background:#1b1b23;border:1px solid rgba(var(--org-rgb),.35);
+  border-radius:9px;padding:4px;box-shadow:0 10px 30px rgba(0,0,0,.55);min-width:108px}
+.unitmenu.show{display:block}
+.unitmenu div{padding:7px 11px;font-size:12px;color:var(--dim);border-radius:6px;cursor:pointer}
+.unitmenu div:hover{background:rgba(var(--org-rgb),.14);color:var(--txt)}
+.unitmenu div.on{color:var(--org2);background:rgba(var(--org-rgb),.1)}
+
+.capwrap{display:flex;gap:8px;align-items:center;height:36px}
+.capwrap input{flex:1}
+.capbtn{height:36px;padding:0 14px;border-radius:9px;font-size:12.5px;color:#fff;cursor:pointer;white-space:nowrap;
+  background:var(--grad);border:none;box-shadow:0 4px 12px rgba(var(--org-rgb),.32);transition:.18s;
+  display:flex;align-items:center;gap:6px;font-weight:500}
+.capbtn:hover{background:linear-gradient(135deg,var(--org2),var(--org));transform:translateY(-1px)}
+.capbtn.capturing{background:#26262e;color:var(--org2);box-shadow:none;animation:pulse 1s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}
+
+.swrow{display:flex;align-items:center;margin-top:2px}
+.switem{display:flex;align-items:center;gap:10px;cursor:pointer}
+.switem span{font-size:12.5px;color:rgba(255,255,255,.72)}
+.switch{width:40px;height:22px;border-radius:99px;background:#26262e;border:1px solid rgba(255,255,255,.08);
+  position:relative;cursor:pointer;transition:.25s;flex:none}
+.switch::after{content:'';position:absolute;width:16px;height:16px;border-radius:50%;background:#8a8a94;top:2px;left:2px;transition:.25s}
+.switch.on{background:var(--grad);border-color:transparent}
+.switch.on::after{left:20px;background:#fff}
+/* 标题栏里的「悬浮窗」开关 + 位置按钮 */
+.tbctl{display:flex;align-items:center;gap:8px;margin-left:10px}
+.ovsw{display:flex;align-items:center;gap:7px;cursor:pointer;padding:4px 10px;border-radius:9px;
+  background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.07);transition:.18s}
+.ovsw:hover{background:rgba(255,255,255,.09)}
+.ovsw span{font-size:11.5px;color:var(--dim)}
+.ovsw .switch{width:34px;height:19px}
+.ovsw .switch::after{width:13px;height:13px;top:2px;left:2px}
+.ovsw .switch.on::after{left:17px}
+.ovbtn{display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--dim);cursor:pointer;
+  padding:5px 11px;border-radius:9px;background:rgba(255,255,255,.045);
+  border:1px solid rgba(255,255,255,.07);transition:.18s;white-space:nowrap}
+.ovbtn:hover{color:var(--txt);background:rgba(255,255,255,.09)}
+.ovbtn.active{color:#fff;border-color:transparent;background:var(--grad);font-weight:600}
+.thanks-box{max-height:340px;overflow:auto;padding:12px 14px;border-radius:10px;
+  background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.08);
+  font-size:13px;line-height:1.75;color:var(--txt);white-space:pre-wrap;word-break:break-word}
+.thanks-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px}
+.thanks-time{font-size:11.5px;color:var(--faint)}
+.divider{height:1px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.12),transparent);margin:13px 0}
+
+.task-card{display:flex;align-items:center;gap:11px;background:rgba(255,255,255,.03);
+  border:1px solid rgba(255,255,255,.07);border-radius:10px;padding:11px 13px;margin-bottom:8px;
+  cursor:grab;transition:.18s}
+.task-card:hover{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.14)}
+.task-card.sel{background:rgba(var(--org-rgb),.09);border-color:rgba(var(--org-rgb),.45)}
+html.drag-mode{user-select:none;cursor:grabbing}
+/* 拖动时关掉高开销的毛玻璃与卡片过渡，避免重排抖动 */
+html.drag-mode .window{backdrop-filter:none;-webkit-backdrop-filter:none}
+html.drag-mode .task-card,html.drag-mode .trow,html.drag-mode .body{transition:none!important}
+html.drag-mode .task-card:hover,html.drag-mode .trow:hover{background:rgba(255,255,255,.03);border-color:rgba(255,255,255,.07)}
+.drag-ghost{position:fixed;left:0;top:0;z-index:95;pointer-events:none;opacity:.9;
+  background:rgba(24,24,32,.92);border:1px solid var(--org);border-radius:10px;
+  padding:9px 13px;font-size:12.5px;color:var(--txt);box-shadow:0 10px 30px rgba(0,0,0,.5);
+  white-space:nowrap;max-width:360px;overflow:hidden;text-overflow:ellipsis;will-change:transform}
+.task-card.dragging{opacity:.35;border-style:dashed}
+.tc-grip{color:var(--faint);font-size:14px;letter-spacing:2px;flex:none;user-select:none}
+.tc-main{flex:1;min-width:0}
+.tc-key{font-size:13.5px;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tc-meta{display:flex;flex-wrap:wrap;gap:7px 18px;margin-top:7px;font-size:11.5px;color:var(--dim)}
+.tc-meta b{color:var(--faint);font-weight:400;margin-right:5px}
+.tc-meta .v{color:rgba(255,255,255,.8)}
+.tc-dot{display:inline-block;font-size:10.5px;color:var(--org2);background:rgba(var(--org-rgb),.1);
+  border:1px solid rgba(var(--org-rgb),.28);border-radius:5px;padding:1px 7px}
+.tc-dot.none{opacity:.4;border-style:dashed}
+.tc-del{width:26px;height:26px;border-radius:7px;flex:none;display:grid;place-items:center;
+  color:var(--faint);background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);
+  cursor:pointer;font-size:12px;transition:.18s}
+.tc-del:hover{color:#ff8589;background:rgba(229,72,77,.12);border-color:rgba(229,72,77,.3)}
+.empty-hint{font-size:12px;color:var(--faint);text-align:center;padding:22px 0}
+
+.thead{display:grid;grid-template-columns:20px 1fr 170px 170px;gap:14px;padding:0 14px 9px;font-size:11px;color:var(--faint)}
+.scroll{max-height:188px;overflow-y:auto;padding-right:6px}
+#taskList{max-height:330px}   /* 任务列表给高一点，方便一眼看清顺序、拖动排序 */
+#planList{max-height:272px}   /* 方案列表固定显示 4 行（每行约 68px） */
+.scroll::-webkit-scrollbar{width:8px}
+.scroll::-webkit-scrollbar-track{background:rgba(255,255,255,.03);border-radius:99px}
+.scroll::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:99px}
+.scroll::-webkit-scrollbar-thumb:hover{background:rgba(var(--org-rgb),.4)}
+.trow{display:grid;grid-template-columns:20px 1fr 170px 170px;gap:14px;align-items:center;
+  background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07);border-radius:10px;
+  padding:12px 14px;margin-bottom:8px;cursor:grab;transition:.18s}
+.trow.dragging{opacity:.35;border-style:dashed}
+.tgrip{color:var(--faint);font-size:14px;letter-spacing:1px;user-select:none;text-align:center}
+.trow:hover{background:rgba(255,255,255,.055);border-color:rgba(255,255,255,.13)}
+.trow.sel{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.28)}
+.trow.inuse{background:rgba(var(--org-rgb),.07);border-color:rgba(var(--org-rgb),.45)}
+.tname-cell{font-size:13px;font-weight:550;display:flex;align-items:center;gap:8px}
+.tname-cell small{display:block;font-size:10.5px;color:var(--faint);font-weight:400;margin-top:2px}
+.used{font-size:10px;color:#fff;background:var(--grad);padding:2px 7px;border-radius:5px;font-weight:500}
+.hotkey{font-size:11px;color:var(--org2);background:rgba(var(--org-rgb),.1);border:1px solid rgba(var(--org-rgb),.3);
+  border-radius:6px;padding:4px 12px;cursor:pointer;transition:.18s;justify-self:start}
+.hotkey:hover{background:rgba(var(--org-rgb),.2)}
+.usebtn{height:30px;border-radius:8px;font-size:12px;color:var(--org2);cursor:pointer;
+  background:rgba(var(--org-rgb),.08);border:1px solid rgba(var(--org-rgb),.32);transition:.18s;
+  display:flex;align-items:center;justify-content:center;gap:5px}
+.usebtn:hover{background:rgba(var(--org-rgb),.18)}
+.usebtn.done{color:#8de0ae;background:rgba(61,214,140,.1);border-color:rgba(61,214,140,.35)}
+
+.oprow{display:flex;gap:9px;align-items:center;padding:2px 0}
+.btn{height:38px;padding:0 20px;border-radius:10px;font-size:13px;font-weight:550;cursor:pointer;
+  display:flex;align-items:center;gap:7px;transition:.18s;border:1px solid transparent}
+.btn.start{background:var(--grad);color:#fff;box-shadow:0 6px 18px rgba(var(--org-rgb),.35)}
+.btn.start:hover{transform:translateY(-1px)}
+.btn.ghost{background:rgba(255,255,255,.05);color:var(--dim);border-color:rgba(255,255,255,.08)}
+.btn.ghost:hover{color:var(--txt);background:rgba(255,255,255,.09)}
+.btn.delt{background:rgba(229,72,77,.1);color:#ff8589;border-color:rgba(229,72,77,.28)}
+.btn.delt:hover{background:rgba(229,72,77,.2)}
+.btn.delt.arm{background:rgba(229,72,77,.4);color:#fff;border-color:rgba(229,72,77,.6)}
+.btn.dis{opacity:.32;filter:grayscale(.85);pointer-events:none;cursor:not-allowed}
+.btn.inv{background:#fff;color:#000;border-color:#fff;box-shadow:0 6px 18px rgba(255,255,255,.3)}
+.btn.inv:hover{background:#f0f0f0;transform:none}
+input.dis{opacity:.35;pointer-events:none;cursor:not-allowed}
+.capbtn.dis{opacity:.32;filter:grayscale(.85);pointer-events:none;cursor:not-allowed}
+#paramBody.dis{pointer-events:none;opacity:.55}
+.switem.dis,.cbtn.dis{pointer-events:none;cursor:not-allowed;opacity:.32;filter:grayscale(.85)}
+#paramBody.dis input{cursor:not-allowed}
+.oprow .gap{flex:1}
+
+.statusbar{flex:none;display:flex;align-items:center;gap:8px;padding:10px 18px;border-top:1px solid rgba(255,255,255,.06);
+  font-size:11.5px;color:var(--dim);background:rgba(0,0,0,.25);transition:.2s}
+.sdot{width:7px;height:7px;border-radius:50%;background:#3dd68c;box-shadow:0 0 8px #3dd68c;transition:.2s}
+.sdot.run{background:var(--org);box-shadow:0 0 8px var(--org)}
+.sright{margin-left:auto;display:flex;gap:14px;align-items:center;color:var(--faint)}
+.toast{position:fixed;bottom:30px;left:50%;transform:translateX(-50%) translateY(20px);opacity:0;
+  background:rgba(20,20,26,.95);border:1px solid rgba(var(--org-rgb),.4);color:var(--txt);
+  padding:10px 18px;border-radius:10px;font-size:12.5px;z-index:50;transition:.3s;pointer-events:none}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* ---------- v11：设置弹窗 / 固定位置点击 ---------- */
+.mmask{position:fixed;inset:0;background:rgba(5,5,8,.55);backdrop-filter:blur(4px);z-index:60;
+  display:none;align-items:center;justify-content:center}
+.mmask.show{display:flex}
+.modal{width:410px;background:#14141b;border:1px solid rgba(var(--org-rgb),.28);border-radius:14px;
+  padding:18px 20px;box-shadow:0 18px 60px rgba(0,0,0,.6)}
+.mhead{display:flex;align-items:center;margin-bottom:14px}
+.mhead .ctitle{font-size:14.5px;font-weight:650}
+.mhead .wbtn{margin-left:auto}
+.mrow{margin-bottom:16px}
+.mrow>label{display:block;font-size:12px;color:var(--dim);margin-bottom:8px}
+.mrow label em{font-style:normal;color:var(--faint);font-size:10.5px;margin-left:4px}
+.swrow2{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.swatch{width:26px;height:26px;border-radius:8px;cursor:pointer;border:2px solid transparent;transition:.15s}
+.msec{font-size:11px;color:var(--faint);letter-spacing:1px;margin:0 0 10px;padding-left:8px;
+  border-left:2px solid var(--org)}
+.swatch:hover{transform:scale(1.12)}
+.swatch.on{border-color:#fff;box-shadow:0 0 0 2px rgba(255,255,255,.25)}
+#ovColorPick{width:44px;height:30px;border:none;background:none;cursor:pointer;padding:0;margin-left:4px;border-radius:10px;overflow:hidden}
+#ovColorPick::-webkit-color-swatch-wrapper{padding:0}
+#ovColorPick::-webkit-color-swatch{border:none;border-radius:10px}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:6px;border-radius:99px;outline:none;
+  background:linear-gradient(90deg,var(--org) var(--fill,100%),rgba(255,255,255,.12) var(--fill,100%))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:17px;height:17px;border-radius:50%;
+  background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.5);cursor:pointer;border:2px solid var(--org)}
+.prevbar{margin-top:10px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.04);
+  border:1px solid rgba(255,255,255,.08);display:flex;align-items:center;gap:10px}
+.prevbtn{padding:6px 14px;border-radius:8px;color:#fff;font-size:12px;background:var(--grad)}
+.prevcard{font-size:11.5px;color:var(--dim)}
+.mhint{font-size:11px;color:var(--faint);line-height:1.7;background:rgba(255,255,255,.04);
+  border:1px dashed rgba(var(--org-rgb),.25);border-radius:9px;padding:9px 11px}
+.fixedrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-height:34px}
+.seg{display:flex;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);border-radius:10px;padding:3px;gap:4px;width:fit-content}
+.segopt{padding:7px 18px;border-radius:8px;font-size:12.5px;color:var(--dim);cursor:pointer;transition:.18s;white-space:nowrap}
+.segopt:hover{color:var(--txt)}
+.segopt.on{background:var(--grad);color:#fff;font-weight:500}
+.posinfo{font-size:11.5px;color:var(--org2)}
+select.sel{appearance:none;-webkit-appearance:none;cursor:pointer}
+.capbtn.counting{background:#26262e;color:var(--org2);box-shadow:none;animation:pulse 1s infinite}
+</style>
+</head>
+<body>
+<div class="glow o"></div><div class="glow b"></div>
+<div class="toast" id="toast"></div>
+<div class="unitmenu" id="unitMenu"></div>
+<input type="file" id="fileInput" accept=".fcfg" style="display:none" onchange="onImportFile(event)">
+
+<!-- 悬浮窗设置弹窗（配色与主界面一致） -->
+<div class="mmask" id="setMask" onclick="if(event.target===this)closeSettings()">
+  <div class="modal">
+    <div class="mhead"><div class="ctitle">总设置</div><div class="wbtn" onclick="closeSettings()">✕</div></div>
+    <div class="msec">配色 · 悬浮窗与主界面共用</div>
+    <div class="mrow"><label>配色 <em>悬浮窗文字 / 状态灯 + 主界面按钮 / 高亮 / 光晕，一起换</em></label>
+      <div class="swrow2" id="swatches"></div>
+      <input type="color" id="ovColorPick" value="#f97316" title="自定义颜色">
+      <div class="prevbar" id="uiPrev"><span class="prevbtn">▶ 启动 / 暂停</span><div class="prevcard">主界面配色预览</div></div>
+    </div>
+    <div class="msec">悬浮窗</div>
+    <div class="mrow"><label>悬浮窗背景不透明度 <em id="opVal">0%（默认全透明）</em></label>
+      <input type="range" id="opSlider" min="0" max="100" value="0">
+    </div>
+    <div class="mrow" style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+      <label style="margin:0">显示连点列表悬浮窗 <em>独立小窗 · 主悬浮窗打开时才会显示</em></label>
+      <div class="switem" onclick="toggleListOv()" style="flex:none"><div class="switch" id="listSw"></div></div>
+    </div>
+    <div class="mrow" style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+      <label style="margin:0">显示定点标记 <em>在固定坐标上画圆圈+序号 · 序号=任务顺序</em></label>
+      <div class="switem" onclick="toggleMarker()" style="flex:none"><div class="switch" id="markerSw"></div></div>
+    </div>
+    <div class="mhint">位置：两个悬浮窗都点标题栏「📍 位置」，没打开的也会临时显示出来供拖动（点框内任意处即可拖），拖完点「✓ 完成」自动收回。</div>
+  </div>
+</div>
+
+<!-- 1.2：感谢名单弹窗（内容来自 GitHub 文件，启动时刷新并缓存到配置文件） -->
+<div class="mmask" id="thanksMask" onclick="if(event.target===this)closeThanks()">
+  <div class="modal">
+    <div class="mhead"><div class="ctitle">💛 感谢名单</div><div class="wbtn" onclick="closeThanks()">✕</div></div>
+    <div class="msec">感谢每一位在爱发电支持本项目的朋友</div>
+    <div class="thanks-box" id="thanksText">加载中…</div>
+    <div class="thanks-bar">
+      <div class="thanks-time" id="thanksTime"></div>
+      <div class="btn ghost" style="height:32px;padding:0 14px;font-size:12px" onclick="refreshThanksUI()">🔄 刷新名单</div>
+    </div>
+    <div class="mhint">名单从 GitHub 文件读取，每次打开软件自动刷新并缓存到本地；断网时显示上次缓存。</div>
+  </div>
+</div>
+
+<div class="window">
+    <div class="titlebar" onmousedown="if(window.startDrag)window.startDrag()">
+      <div class="logo">⚡</div>
+      <span class="tname"><b>连点器</b> <i>飞哥-超级优化</i></span>
+      <span class="vtag" id="vtag">正式版 1.2</span>
+      <div class="tbctl" onmousedown="event.stopPropagation()">
+        <div class="ovsw" id="ovSwWrap" onclick="toggleOverlay()" title="显示 / 隐藏悬浮窗（始终置顶，点击穿透，不挡游戏）">
+          <div class="switch" id="ovSw"></div><span>悬浮窗</span>
+        </div>
+        <div class="ovbtn" id="ovPosBtn" onclick="toggleOverlayEdit()" title="调整悬浮窗位置：没打开的悬浮窗也会临时显示供拖动">📍 位置</div>
+        <div class="ovbtn" onclick="openSettings()" title="悬浮窗配色 / 背景不透明度 / 连点列表悬浮窗">⚙ 设置</div>
+        <div class="ovbtn" onclick="doOptimizeMemory()" title="清理本程序占用的内存">🧹 内存优化</div>
+        <div class="ovbtn" onclick="openThanks()" title="查看爱发电支持者感谢名单">💛 感谢名单</div>
+      </div>
+      <div class="wbtns">
+        <div class="wbtn" onmousedown="event.stopPropagation()" onclick="if(window.minimize)window.minimize()">—</div>
+        <div class="wbtn x" id="closeBtn" onmousedown="event.stopPropagation()">✕</div>
+      </div>
+    </div>
+
+  <div class="body">
+    <!-- 连点参数 -->
+    <div class="card">
+      <div class="chead">
+        <div class="cico">☰</div>
+        <div><div class="ctitle">连点参数</div><div class="csub" id="paramSub">配置按键间隔、时长、次数与触发方式</div></div>
+        <div class="cbtn" id="resetBtn" style="visibility:hidden" onclick="resetDefault()">↺ 恢复默认</div>
+      </div>
+
+      <div id="paramBody" class="dim">
+        <div class="frow c3">
+          <div class="field"><label>按键间隔</label>
+            <div class="iwrap"><input class="sel" id="interval" value="100"><span class="unit clickable" id="unitInterval" data-for="interval">ms ▾</span></div></div>
+          <div class="field"><label>点击时长 <em>按住多久</em></label>
+            <div class="iwrap"><input class="sel" id="hold" value="10"><span class="unit clickable" id="unitHold" data-for="hold">ms ▾</span></div></div>
+          <div class="field"><label>按键次数</label>
+            <div class="iwrap"><input class="sel" id="count" value="1"><span class="unit">次</span></div></div>
+        </div>
+
+        <div class="frow">
+          <div class="field">
+            <label>任务按键 <em id="taskKeyHint">支持 Alt / Ctrl / Shift 单独或组合 · 无默认</em></label>
+            <div class="capwrap" id="keyCapWrap"><input class="sel" id="taskEdit" placeholder="点击「捕获按键」…" readonly><div class="capbtn" id="capTask" onclick="doCapture('task')">⌖ 捕获按键</div></div>
+            <div id="fixArea" style="display:none">
+              <div class="seg" id="mseg" style="margin-bottom:10px">
+                <div class="segopt on" data-v="1" onclick="setMouseKey(1)">鼠标左键</div>
+                <div class="segopt" data-v="4" onclick="setMouseKey(4)">鼠标中键</div>
+                <div class="segopt" data-v="2" onclick="setMouseKey(2)">鼠标右键</div>
+              </div>
+              <div class="mhint" style="margin-top:2px">点击上方「📍 设置位置」开启后，按住鼠标左键拖到目标位置松开即可设定定点坐标</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="frow">
+          <div class="field">
+            <label>点击位置 <em>固定坐标 = 无论鼠标在哪，都在设定的屏幕坐标点击鼠标键 · 如果游戏会隐藏鼠标请呼出鼠标</em></label>
+            <div class="seg" id="posSeg">
+              <div class="segopt on" data-v="cur" onclick="setPosMode('cur')">当前鼠标位置</div>
+              <div class="segopt" data-v="fix" onclick="setPosMode('fix')">固定坐标</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="frow" style="margin-bottom:0">
+          <div class="field">
+            <label>任务命名 <em>连点任务命名 · 可选 · 留空则用按键名</em></label>
+            <input class="sel" id="taskName" placeholder="例如：换装 / 打怪 / 拾取">
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 启动/暂停热键 -->
+    <div class="card">
+      <div class="chead">
+        <div class="cico">⌨</div>
+        <div><div class="ctitle">启动 / 暂停热键</div>
+          <div class="csub">按一次开始，再按一次暂停 · 单独一行</div></div>
+        <div class="btn ghost" id="posPickBtn" style="height:34px;padding:0 14px;font-size:12.5px" onclick="togglePosPick()" title="开启后按住鼠标左键拖到目标位置松开设定点击位置；再点一次关闭">📍 设置位置</div>
+        <div class="btn start" id="startBtn" style="margin-left:auto;height:34px;padding:0 16px;font-size:12.5px;box-shadow:none" onclick="toggleRun()">▶ 启动 / 暂停 (F8)</div>
+        <div class="swrow" style="margin-top:0;gap:14px">
+          <div class="switem" id="backRow" onclick="toggleBackMode()" title="开启=点完把鼠标移回原来的位置；关闭=点完就停在定点">
+            <div class="switch" id="backSw"></div><span>点完弹回原处</span>
+          </div>
+          <div class="switem" id="loopRow" onclick="toggleSwitch(this)"><div class="switch on" id="loopSw"></div><span>循环执行</span></div>
+        </div>
+      </div>
+
+      <div class="frow c3">
+        <div class="field">
+          <label>启动 / 暂停热键</label>
+          <div class="capwrap"><input class="sel" id="hotkeyEdit" value="F8" data-vk="119" data-ctrl="0" data-alt="0" data-shift="0" readonly><div class="capbtn" id="capHot" onclick="doCapture('hotkey')">⌖ 捕获按键</div></div>
+        </div>
+        <div class="field">
+          <label>循环次数 <em>关闭循环执行后可改</em></label>
+          <div class="iwrap"><input class="sel dis" id="loopCount" value="1" type="number" min="1" max="99999"><span class="unit">轮</span></div>
+        </div>
+        <div class="field">
+          <label>方案命名 <em>给方案列表命名 · 新建方案时使用</em></label>
+          <input class="sel" id="planName" placeholder="例如：游戏快速连点 / 挂机刷本">
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="chead" style="margin-bottom:11px">
+        <div class="cico">≣</div>
+        <div><div class="ctitle">连点列表</div>
+          <div class="csub">捕获按键后点「添加」入列 · 拖动卡片调整执行顺序</div></div>
+        <div class="cbtn accent" id="addBtn" style="margin-left:auto" onclick="addTask()">＋ 添加</div>
+      </div>
+      <div id="taskList" class="scroll">
+        <div class="empty-hint" id="taskEmpty">暂无任务 · 点「＋ 添加」新建一个空白任务</div>
+      </div>
+    </div>
+
+    <!-- 连点方案列表 -->
+    <div class="card">
+      <div class="chead">
+        <div class="cico">🗂</div>
+        <div><div class="ctitle">连点方案列表</div>
+          <div class="csub">配置保存于同目录 configs\ 文件夹 · 每方案一个独立 .fcfg 文件，可直接发给朋友导入</div></div>
+        <span class="vtag" id="planCount">0 个方案</span>
+        <div class="cbtn accent" onclick="newPlan()">＋ 新建方案</div>
+      </div>
+      <div class="thead"><span></span><span>方案名称</span><span>启动 / 暂停按键</span><span style="text-align:right">使用当前连点配置</span></div>
+      <div class="scroll" id="planList"></div>
+
+      <div class="oprow" style="margin-top:14px">
+        <div class="gap"></div>
+        <div class="btn ghost" onclick="doSaveConfig()">💾 另存为配置</div>
+        <div class="btn ghost" onclick="importConfig()">📂 导入配置</div>
+        <div class="btn delt" onclick="delPlan()">🗑 删除连点配置</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="statusbar" id="statusbar">
+    <div class="sdot" id="sdot"></div><span id="statusText">就绪</span>
+    <div class="sright"><span>🛡 管理员权限</span><span id="cpu">CPU -</span><span id="mem">内存 -</span></div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+/* 干掉 WebView2 自带的右键菜单（返回/刷新/另存为/打印/更多工具）以及浏览器快捷键。
+   WebView2 的默认菜单就是走 DOM 的 contextmenu 事件，preventDefault 即可屏蔽。 */
+document.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); }, true);
+document.addEventListener('keydown', e => {
+  const k = (e.key || '').toLowerCase();
+  const ctrl = e.ctrlKey || e.metaKey;
+  if (e.key === 'F5' || e.key === 'F7' || e.key === 'F12') { e.preventDefault(); return; }
+  if ((e.key === ' ' || e.code === 'Space') && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target&&e.target.tagName)||'')) { e.preventDefault(); return; }
+  if (ctrl && ['r','p','s','o','f','g','u','j','h','+','-','0'].indexOf(k) >= 0) { e.preventDefault(); return; }
+  if (ctrl && e.shiftKey && ['i','j','c','delete'].indexOf(k) >= 0) { e.preventDefault(); return; }
+}, true);
+document.addEventListener('keyup', e => {
+  if ((e.key === ' ' || e.code === 'Space') && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target&&e.target.tagName)||'')) e.preventDefault();
+}, true);
+/* 中键自动滚动、鼠标侧键前进/后退也一并屏蔽，避免误触 */
+document.addEventListener('auxclick', e => { if (e.button !== 0) e.preventDefault(); }, true);
+document.addEventListener('mousedown', e => { if (e.button === 3 || e.button === 4) e.preventDefault(); }, true);
+function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),1600);}
+const sanitize = s => (s||'').replace(/[|\n;\\",]/g,'').trim();
+/* 把界面上的任务/热键同步到 C++（热键可直接启动），并把当前方案实时写盘 */
+/* ---------- 方案文件（.fcfg）：v16 起存成直观的 JSON，方便手改 ---------- */
+function loopCountVal(){
+  let n=parseInt($('loopCount').dataset.n||$('loopCount').value,10);
+  if(!(n>=1)) n=1; if(n>99999) n=99999;
+  return n;
+}
+function buildPlanJson(){
+  const hk=$('hotkeyEdit');
+  const obj={
+    hotkey:{ vk:+(hk.dataset.vk||0), ctrl:+(hk.dataset.ctrl||0), alt:+(hk.dataset.alt||0), shift:+(hk.dataset.shift||0),
+             loop:$('loopSw').classList.contains('on')?1:0, display:sanitize(hk.value||''), loopCount:loopCountVal() },
+    tasks:[...document.querySelectorAll('.task-card')].map(c=>{
+      const d=cardData(c);
+      return { key:d.key||'', name:d.name||'', vk:+d.vk||0, ctrl:+d.ctrl||0, alt:+d.alt||0, shift:+d.shift||0,
+               interval:+d.itv||100, hold:(d.hold===undefined?10:+d.hold), count:+d.cnt||1,
+               fixed:+d.fixed||0, x:+d.fx||0, y:+d.fy||0, back:(+d.back||0) };
+    }),
+    version:17
+  };
+  return JSON.stringify(obj,null,2);
+}
+function blankPlanJson(){ return buildPlanJson(); }
+function pushState(){
+  if(window.syncState) window.syncState(buildPayload());
+  autoSaveCurrentPlan();
+}
+/* 当前方案实时更新：改动任务/热键立刻写回该方案的 .fcfg，不需要点「另存为」
+   （「另存为配置」只用于换个名字导出给朋友） */
+function autoSaveCurrentPlan(){
+  if(!currentPlan) return;
+  window.saveConfig(currentPlan, buildPlanJson()).then(refreshPlanRow);
+}
+/* 方案列表里那一列的「启动 / 暂停按键」也要跟着实时变 */
+function refreshPlanRow(){
+  if(!currentPlan) return;
+  const row=[...document.querySelectorAll('#planList .trow')].find(r=>planNameOf(r)===currentPlan);
+  if(!row) return;
+  window.planHotkey(currentPlan).then(hk=>{
+    const el=row.querySelector('.hotkey'); if(el) el.textContent = hk || '-';
+  });
+}
+
+/* ---------- 点击位置分段控件（v13） ---------- */
+const mouseName = vk => vk==1?'鼠标左键':vk==2?'鼠标右键':vk==4?'鼠标中键':'';
+const fixedOn = () => document.querySelector('#posSeg .segopt.on').dataset.v==='fix';
+function setSeg(sel,v){ document.querySelectorAll(sel+' .segopt').forEach(o=>o.classList.toggle('on',o.dataset.v===String(v))); }
+function updateFixedUI(){
+  const fix=fixedOn();
+  $('keyCapWrap').style.display=fix?'none':'flex';
+  $('fixArea').style.display=fix?'block':'none';
+  updatePosInfo();
+}
+function updatePosInfo(){
+  const el=$('posInfo');
+  if(!el) return;
+  const sel=document.querySelector('.task-card.sel');
+  if(!fixedOn()||!sel||+sel.dataset.fixed!==1){ el.style.display='none'; return; }
+  el.style.display='inline';
+  el.textContent='📍 定点 ('+(sel.dataset.fx||0)+', '+(sel.dataset.fy||0)+')';
+}
+/* 切「当前鼠标位置 / 固定坐标」 */
+function setPosMode(m){
+  if(!currentPlan){ toast('请先选择或新建一个方案'); return; }
+  setSeg('#posSeg',m);
+  updateFixedUI();
+  if(m==='fix'){
+    applyMouseKey();
+    const sel=document.querySelector('.task-card.sel');
+    if(sel && !(+sel.dataset.fx||+sel.dataset.fy)) toast('固定坐标已选 · 打开「📍 设置位置」后长按鼠标左键设定坐标');
+  }
+  syncParamsToSelected(); pushState();
+}
+/* 固定坐标模式下的鼠标左/中/右键 */
+function applyMouseKey(){
+  const v=document.querySelector('#mseg .segopt.on').dataset.v;
+  $('taskEdit').value=mouseName(+v);
+  $('taskEdit').dataset.vk=v;
+  $('taskEdit').dataset.ctrl=0; $('taskEdit').dataset.alt=0; $('taskEdit').dataset.shift=0;
+}
+function setMouseKey(v){
+  if(!currentPlan){ toast('请先选择或新建一个方案'); return; } setSeg('#mseg',v); applyMouseKey(); syncParamsToSelected(); pushState(); }
+/* 诊断：这个坐标上是哪个窗口（类名 | 标题 | 进程名），确认点击会落到哪个程序 */
+function probeTarget(){
+  if(!currentPlan){ toast('请先选择或新建一个方案'); return; }
+  const sel=document.querySelector('.task-card.sel');
+  const x=+(sel&&sel.dataset.fx)||0, y=+(sel&&sel.dataset.fy)||0;
+  if(!x && !y){ toast('先点「📍 设置位置」选一个坐标'); return; }
+  window.probeWindow(String(x),String(y)).then(info=>{
+    $('statusText').textContent='定点 ('+x+','+y+') → '+info;
+    toast('目标窗口：'+info);
+    console.log('probe',x,y,info);
+  });
+}
+/* 定点点击的收尾方式：停在定点（默认）/ 点完弹回原处 */
+const backOn = () => $('backSw').classList.contains('on');
+function toggleBackMode(){
+  if(!currentPlan){ toast('请先选择或新建一个方案'); return; }
+  $('backSw').classList.toggle('on');
+  syncParamsToSelected(); pushState();
+  toast(backOn()?'定点点击：点完弹回原处':'定点点击：点完停在定点');
+}
+/* ---------- 捕获按键（真实，调用 C++ CaptureThread） ---------- */
+/* 注意：函数名不能叫 capture / saveConfig，否则会覆盖 webview.h 注入的
+   window.capture / window.saveConfig 同名绑定，导致自我递归。 */
+function doCapture(target){
+  if(!currentPlan){ toast('请先选择或新建一个方案'); return; }
+  const btn = target==='task' ? $('capTask') : $('capHot');
+  const other = target==='task' ? $('capHot') : $('capTask');
+  other.classList.remove('capturing'); other.textContent='⌖ 捕获按键';
+  if(btn.classList.contains('capturing')) return;
+  btn.classList.add('capturing'); btn.textContent='⌖ 捕获中…';
+  $('statusText').textContent = '请按下要绑定的按键…';
+  window.capture(target);
+}
+/* C++ 捕获被取消/超时 */
+window.__onCaptureCancel = function(){
+  document.querySelectorAll('.capbtn').forEach(b=>{ b.classList.remove('capturing'); b.textContent='⌖ 捕获按键'; });
+  $('statusText').textContent='就绪';
+};
+/* C++ 侧（按热键）触发的底部提示，和点界面按钮时的弹窗保持一致 */
+window.__notify = function(kind){
+  if(kind==='empty') toast('还没有可用的连点任务：给任务捕获按键后再启动');
+  else if(kind==='start') toast('▶ 已开始连点');
+  else if(kind==='stop') toast('⏸ 已暂停连点');
+};
+/* C++ 捕获完成后回调 */
+window.__onCaptured = function(target, vk, ctrl, alt, shift, name){
+  const btn = target==='task' ? $('capTask') : $('capHot');
+  const inp = target==='task' ? $('taskEdit') : $('hotkeyEdit');
+  btn.classList.remove('capturing'); btn.textContent='⌖ 捕获按键';
+  inp.value = name;
+  inp.dataset.vk=vk; inp.dataset.ctrl=ctrl?1:0; inp.dataset.alt=alt?1:0; inp.dataset.shift=shift?1:0;
+  // 捕获完立即生效：任务卡直接写回；热键要刷新「启动 / 暂停」按钮上的名字
+  if(target==='task'){ syncParamsToSelected(); }
+  else { setRunUI(running, name); }
+  pushState();
+  toast('已捕获: '+name);
+  $('statusText').textContent='就绪 · 已捕获'+ (target==='task'?'任务':'热键')+'按键';
+};
+
+/* ---------- 开关 ---------- */
+function updateLoopCountUI(){
+  const on=$('loopSw').classList.contains('on');
+  $('loopCount').classList.toggle('dis', on || !currentPlan);
+}
+function toggleSwitch(el){
+  if(el.id==='loopSw'||el.id==='loopRow'){ if(!currentPlan){ toast('请先选择或新建一个方案'); return; } }
+  el.querySelector('.switch').classList.toggle('on');
+  updateLoopCountUI(); pushState(); }
+$('loopCount').addEventListener('input',()=>{
+  let n=parseInt($('loopCount').value,10); if(!(n>=1)) n=1; if(n>99999) n=99999;
+  $('loopCount').dataset.n=n; pushState();
+});
+
+/* ---------- 连点列表 ---------- */
+/* 没选中任务（或选中的任务已不在当前方案里）时：参数组件保留默认大小，只变灰不可用 */
+function showParams(on){
+  $('paramBody').classList.toggle('dim', !on);
+  // 用 visibility 而不是 display：按钮始终占位，卡片高度在任何状态下都完全一致
+  $('resetBtn').style.visibility = on ? 'visible' : 'hidden';
+  $('paramSub').textContent = on ? '配置按键间隔、时长、次数与触发方式'
+                                 : '未选择任务 · 点「＋ 添加」新建，或点连点列表里的卡片来编辑';
+}
+function clearParamFields(){
+  const t=$('taskEdit');
+  t.value=''; t.dataset.vk=0; t.dataset.ctrl=0; t.dataset.alt=0; t.dataset.shift=0;
+  $('taskName').value=''; $('interval').value=100; $('hold').value=10; $('count').value=1;
+  setSeg('#posSeg','cur'); setSeg('#mseg',1); $('backSw').classList.remove('on'); updateFixedUI();
+}
+function noSelection(){ clearParamFields(); showParams(false); }
+function selRow(el){
+  document.querySelectorAll('.task-card').forEach(r=>r.classList.remove('sel')); el.classList.add('sel');
+  const d = cardData(el);
+  $('taskEdit').value=d.key; $('taskEdit').dataset.vk=d.vk||0; $('taskEdit').dataset.ctrl=d.ctrl||0;
+  $('taskEdit').dataset.alt=d.alt||0; $('taskEdit').dataset.shift=d.shift||0;
+  $('taskName').value=d.name; $('interval').value=d.itv; $('hold').value=d.hold; $('count').value=d.cnt;
+  setSeg('#posSeg', +d.fixed===1?'fix':'cur');
+  setSeg('#mseg', (d.vk==1||d.vk==2||d.vk==4)?d.vk:1);
+  $('backSw').classList.toggle('on', +d.back===1);
+  updateFixedUI();
+  showParams(true);
+}
+/* 有真正绑定按键的任务才算“可用” */
+function validTasks(){ return [...document.querySelectorAll('.task-card')].filter(c=>(cardData(c).vk|0)>0); }
+/* 参数区一改就实时写回选中的任务卡；调用方负责 pushState() */
+function syncParamsToSelected(){
+  const sel=document.querySelector('.task-card.sel'); if(!sel) return;
+  const te=$('taskEdit');
+  const d={ key:te.value, name:sanitize($('taskName').value),
+            vk:te.dataset.vk||0, ctrl:te.dataset.ctrl||0, alt:te.dataset.alt||0, shift:te.dataset.shift||0,
+            itv:$('interval').value, hold:$('hold').value, cnt:$('count').value,
+            fixed:fixedOn()?1:0, fx:sel.dataset.fx||0, fy:sel.dataset.fy||0, back:backOn()?1:0 };
+  setCardData(sel,d); sel.innerHTML=cardHTML(d); updatePosInfo();
+}
+function cardData(el){ return { key:el.dataset.key, name:el.dataset.name||'', vk:el.dataset.vk||0, ctrl:el.dataset.ctrl||0, alt:el.dataset.alt||0, shift:el.dataset.shift||0, itv:el.dataset.itv||100, hold:el.dataset.hold===undefined?10:el.dataset.hold, cnt:el.dataset.cnt||1, fixed:el.dataset.fixed||0, fx:el.dataset.fx||0, fy:el.dataset.fy||0, back:el.dataset.back||0 }; }
+function setCardData(el,d){ for(const k in d) el.dataset[k]=d[k]; }
+function cardHTML(d){
+  const t = d.key ? (d.name ? d.name+' · '+d.key : d.key)
+                  : (d.name ? d.name+' · <i style="color:var(--faint);font-style:normal">未设置按键</i>'
+                            : '<i style="color:var(--faint);font-style:normal">未设置按键</i>');
+  const fx = +d.fixed===1 ? ` <span class="tc-dot">📍 定点 ${d.fx||0},${d.fy||0}</span>` : '';
+  return `<div class="tc-grip">⋮⋮</div>`+
+    `<div class="tc-main"><div class="tc-key">${t} ${fx}</div>`+
+    `<div class="tc-meta"><span><b>间隔</b><span class="v">${d.itv} ms</span></span>`+
+    `<span><b>时长</b><span class="v">${d.hold===undefined?10:d.hold} ms</span></span>`+
+    `<span><b>次数</b><span class="v">${d.cnt}</span></span></div></div>`+
+    `<div class="tc-del" onclick="event.stopPropagation();delOne(this)">✕</div>`;
+}
+/* ＋ 添加：直接新建一个空白任务模板（不需要先捕获按键），并选中它方便接着设置 */
+function addTask(){
+  // 没有当前方案：不自动建了，直接提示（按钮本身也已禁用）
+  if(!currentPlan){ toast('请先在上方「方案命名」填名字后点「＋ 新建方案」'); return; }
+  const d = { key:'', name:'', vk:0, ctrl:0, alt:0, shift:0, itv:100, hold:10, cnt:1 };
+  const row=document.createElement('div'); row.className='task-card';
+  row.onclick=function(){selRow(this)}; setCardData(row,d); row.innerHTML=cardHTML(d);
+  $('taskEmpty') && $('taskEmpty').remove();
+  $('taskList').appendChild(row);
+  selRow(row);          // 新建即选中 → 连点参数显示出来，捕获按键后实时写回卡片
+  pushState();
+  toast('已新建空白任务 · 捕获按键后自动写回卡片');
+}
+function applyToSel(){
+  const sel=document.querySelector('.task-card.sel');
+  if(!sel){ toast('请先点选一张任务卡片'); return; }
+  const d = { key:$('taskEdit').value, name:sanitize($('taskName').value), vk:$('taskEdit').dataset.vk||0, ctrl:$('taskEdit').dataset.ctrl||0, alt:$('taskEdit').dataset.alt||0, shift:$('taskEdit').dataset.shift||0, itv:$('interval').value, hold:$('hold').value, cnt:$('count').value,
+              fixed:fixedOn()?1:0, fx:sel.dataset.fx||0, fy:sel.dataset.fy||0, back:backOn()?1:0 };
+  if(!d.key){ toast('请先捕获任务按键'); return; }
+  setCardData(sel,d); sel.innerHTML=cardHTML(d); pushState(); toast('已将选中任务修改为当前参数');
+}
+function delOne(el){
+  const card = el.closest('.task-card');
+  const wasSel = card.classList.contains('sel');
+  card.remove();
+  if(!document.querySelector('.task-card')) $('taskList').insertAdjacentHTML('beforeend','<div class="empty-hint" id="taskEmpty">暂无任务 · 点「＋ 添加」新建一个空白任务</div>');
+  if(wasSel) noSelection();          // 删掉的是当前编辑的任务 → 连点参数收起
+  pushState(); toast('已删除任务');
+}
+
+/* 拖动排序 + 自动滚动（任务卡 / 方案行通用）
+   为什么不用 HTML5 draggable：OLE 拖放会话期间给 WebView2 发 WebMessage
+   （savePlanOrder / saveConfig）会把宿主 UI 线程挂死（AppHangB1），
+   即使 setTimeout(0) 也仍落在拖放窗口期内。
+   改用纯鼠标事件：完全不进入 OLE 拖放；且 dragEl 全程不动，只挪普通兄弟节点。 */
+let dragEl=null, dragList=null, dragY=0, dragTimer=null, dragRAF=0, dragStart=0;
+let pendEl=null, pendList=null, pendX=0, pendY=0, suppressClick=false;
+let dragGhost=null, ghostDX=0, ghostDY=0, ghostRAF=0, ghostX=0, ghostY=0;
+function showDragGhost(e){
+  const isTrow = dragEl.classList.contains('trow');
+  const txt = isTrow ? (dragEl.querySelector('.tname-cell')?.childNodes[0]?.textContent||'方案')
+                     : (dragEl.querySelector('.tc-key')?.textContent||'任务').trim().replace(/\s+/g,' ');
+  dragGhost=document.createElement('div');
+  dragGhost.className='drag-ghost';
+  dragGhost.textContent=(isTrow?'🗂 ':'⋮⋮ ')+txt;
+  dragGhost.style.width=Math.min(380,Math.max(160,dragEl.offsetWidth*.7))+'px';
+  dragGhost.style.transform='translate3d(-9999px,-9999px,0)';
+  document.body.appendChild(dragGhost);
+  ghostDX=14; ghostDY=14;
+  moveDragGhost(e.clientX,e.clientY);
+}
+function moveDragGhost(x,y){
+  ghostX=x; ghostY=y;
+  if(ghostRAF) return;
+  ghostRAF=requestAnimationFrame(()=>{
+    ghostRAF=0;
+    if(dragGhost) dragGhost.style.transform='translate3d('+(ghostX+ghostDX)+'px,'+(ghostY+ghostDY)+'px,0)';
+  });
+}
+function hideDragGhost(){
+  if(ghostRAF){ cancelAnimationFrame(ghostRAF); ghostRAF=0; }
+  if(dragGhost){ dragGhost.remove(); dragGhost=null; }
+}
+const EDGE=34, SPEED=14, DRAG_TH=6;   // 自动滚动边缘 / 步长 / 判定为拖动的最小位移
+
+function placeDrag(){
+  if(!dragEl || !dragList) return;
+  const sel = dragEl.classList.contains('trow') ? '.trow' : '.task-card';
+  const items=[...dragList.querySelectorAll(sel+':not(.dragging)')];
+  const after=items.find(c=>dragY<c.getBoundingClientRect().top+c.offsetHeight/2);
+  const k = after ? items.indexOf(after) : items.length;
+  const afterEl = c => !!(dragEl.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING);
+  if(items.filter((_,i)=>i<k).every(c=>!afterEl(c)) && items.filter((_,i)=>i>=k).every(afterEl)) return;
+  for(let i=items.length-1;i>=k;i--){
+    const c=items[i];
+    if(!afterEl(c)) dragList.insertBefore(c, dragEl.nextElementSibling);
+  }
+  for(let i=0;i<k;i++){
+    const c=items[i];
+    if(afterEl(c)) dragList.insertBefore(c, dragEl);
+  }
+}
+function autoScrollStep(){
+  if(!dragEl) return;
+  if(Date.now()-dragStart>30000){ endDrag(false); return; }
+  let moved=false;
+  if(dragList){
+    const lr=dragList.getBoundingClientRect();
+    if(dragY>=lr.top && dragY<=lr.bottom){
+      if(dragY-lr.top<EDGE && dragList.scrollTop>0){ dragList.scrollTop-=SPEED; moved=true; }
+      else if(lr.bottom-dragY<EDGE && dragList.scrollTop+dragList.clientHeight<dragList.scrollHeight-1){ dragList.scrollTop+=SPEED; moved=true; }
+    }
+  }
+  const body=document.querySelector('.body'), br=body.getBoundingClientRect();
+  if(dragY-br.top<EDGE && body.scrollTop>0){ body.scrollTop-=SPEED; moved=true; }
+  else if(br.bottom-dragY<EDGE && body.scrollTop+body.clientHeight<body.scrollHeight-1){ body.scrollTop+=SPEED; moved=true; }
+  if(moved) placeDrag();
+}
+function endDrag(save){
+  if(dragRAF){ cancelAnimationFrame(dragRAF); dragRAF=0; }
+  clearInterval(dragTimer); dragTimer=null;
+  hideDragGhost();
+  document.documentElement.classList.remove('drag-mode');
+  pendEl=null; pendList=null;
+  if(!dragEl) return;
+  const wasTrow = dragEl.classList.contains('trow');
+  dragEl.classList.remove('dragging');
+  dragEl=null; dragList=null;
+  suppressClick=true;
+  setTimeout(()=>{ suppressClick=false; }, 80);
+  if(save) setTimeout(()=>{ try{ if(wasTrow) persistPlanOrder(); else pushState(); }catch(_){} }, 30);
+}
+document.addEventListener('mousedown',e=>{
+  if(e.button!==0 || suppressClick) return;
+  const it=e.target.closest('.trow, .task-card');
+  if(!it) return;
+  if(e.target.closest('button,input,select,textarea,a,.usebtn,.hotkey,.cbtn,.btn')) return;
+  pendEl=it; pendList=it.parentElement; pendX=e.clientX; pendY=e.clientY;
+  e.preventDefault();   // 防止拖出文字选区 / 原生图片拖拽
+});
+document.addEventListener('mousemove',e=>{
+  if(pendEl && !dragEl){
+    if(Math.abs(e.clientX-pendX)<DRAG_TH && Math.abs(e.clientY-pendY)<DRAG_TH) return;
+    dragEl=pendEl; dragList=pendList; dragY=e.clientY; dragStart=Date.now();
+    dragEl.classList.add('dragging');
+    document.documentElement.classList.add('drag-mode');
+    showDragGhost(e);
+    clearInterval(dragTimer); dragTimer=setInterval(autoScrollStep,40);
+  }
+  if(dragEl){
+    dragY=e.clientY;
+    moveDragGhost(e.clientX,e.clientY);
+    if(!dragRAF) dragRAF=requestAnimationFrame(()=>{ dragRAF=0; placeDrag(); });
+  }
+});
+window.addEventListener('mouseup',()=>endDrag(true));   // 鼠标移出窗口松开也能收尾
+document.addEventListener('click',e=>{
+  if(suppressClick && e.target.closest('.trow,.task-card')){ e.preventDefault(); e.stopPropagation(); }
+}, true);
+window.addEventListener('blur',()=>endDrag(false));
+
+/* ---------- 间隔 / 时长单位：毫秒 ↔ 秒，存盘统一按 ms ---------- */
+const unitOf = id => ($('unit'+id.charAt(0).toUpperCase()+id.slice(1))?.dataset.unit)||'ms';
+const msVal = id => Math.round((+$(id).value||0) * (unitOf(id)==='s'?1000:1));
+function setFieldMs(id, ms){
+  const u=unitOf(id), v=u==='s' ? (+(ms||0)/1000) : (+(ms||0));
+  $(id).value = u==='s' ? (Math.round(v*1000)/1000) : Math.round(v);
+  const lab=$('unit'+id.charAt(0).toUpperCase()+id.slice(1));
+  if(lab) lab.textContent=u+' ▾';
+}
+let unitMenuFor=null;
+function closeUnitMenu(){ $('unitMenu').classList.remove('show'); unitMenuFor=null; }
+function toggleUnitMenu(id, el){
+  const m=$('unitMenu');
+  if(unitMenuFor===id){ closeUnitMenu(); return; }
+  unitMenuFor=id;
+  const cur=unitOf(id);
+  m.innerHTML='<div data-u="ms" class="'+(cur==='ms'?'on':'')+'">毫秒 (ms)</div>'+
+              '<div data-u="s" class="'+(cur==='s'?'on':'')+'">秒 (s)</div>';
+  m.querySelectorAll('div').forEach(d=>d.onclick=()=>selectUnit(id,d.dataset.u));
+  const r=el.getBoundingClientRect();
+  m.style.left=Math.min(window.innerWidth-120,r.right-106)+'px';
+  m.style.top=(r.bottom+6)+'px';
+  m.classList.add('show');
+}
+function selectUnit(id,u){
+  if(unitOf(id)!==u){
+    const ms=msVal(id);
+    const lab=$('unit'+id.charAt(0).toUpperCase()+id.slice(1));
+    lab.dataset.unit=u;
+    setFieldMs(id,ms);
+    syncParamsToSelected(); pushState();
+  }
+  closeUnitMenu();
+}
+document.addEventListener('mousedown',e=>{
+  if(unitMenuFor && !e.target.closest('#unitMenu,.unit.clickable')) closeUnitMenu();
+}, true);
+
+/* ---------- 设置位置：局部开关，默认关、不存配置、开启变当前配色、实时坐标、拖动设定 ---------- */
+let posPickOn=false, posLiveTimer=null, posDownPrev=false, posDrag=false, posDragX=0, posDragY=0, posDownAt=0, posIgnoreUntil=0;
+function applyPosPickStyle(){
+  const btn=$('posPickBtn'); if(!btn) return;
+  btn.classList.toggle('ghost',!posPickOn);
+  btn.classList.toggle('start',posPickOn);
+}
+function applyPosPick(x,y,card){
+  const c = card || document.querySelector('.task-card.sel') || document.querySelector('.task-card');
+  if(!c){ toast('请先添加一条任务'); return; }
+  setSeg('#posSeg','fix');
+  c.dataset.fixed=1; c.dataset.fx=x; c.dataset.fy=y;
+  document.querySelectorAll('.task-card').forEach(r=>r.classList.remove('sel'));
+  c.classList.add('sel'); selRow(c);
+  syncParamsToSelected(); pushState();
+  toast('已设定定点坐标 ('+x+', '+y+')');
+}
+/* C++ 拖动屏幕小圆圈时回调：不需要先选中任务卡，直接按圆圈序号写回对应任务 */
+window.__onMarkerLive=function(idx,x,y){
+  posIgnoreUntil=Date.now()+2000; posDrag=false;
+  $('statusText').textContent='📍 实时坐标 ('+x+', '+y+') · 松开鼠标设定定点';
+};
+window.__onMarkerMoved=function(idx,x,y){
+  posIgnoreUntil=Date.now()+400; posDownPrev=false; posDrag=false;
+  const cards=[...document.querySelectorAll('.task-card')];
+  applyPosPick(x,y, cards[idx>=0&&idx<cards.length?idx:0]);
+};
+function togglePosPick(){
+  if(!currentPlan){ toast('请先选择或新建一个方案'); return; }
+  posPickOn=!posPickOn;
+  posIgnoreUntil=Date.now()+400;   // 忽略切换按钮自身的这次点击
+  posDownPrev=false; posDrag=false;
+  const btn=$('posPickBtn');
+  applyPosPickStyle();
+  btn.textContent=posPickOn?'📍 设置位置中…':'📍 设置位置';
+  if(window.setMarkerDrag) window.setMarkerDrag(posPickOn?1:0);
+  if(posPickOn){
+    const tick=()=>{
+      if(!posPickOn) return;
+      if(window.getMouseState){
+        window.getMouseState().then(s=>{
+          if(!posPickOn||!s) return;
+          const p=s.split(','), x=+p[0], y=+p[1], down=p[2]==='1';
+          if(Date.now()<posIgnoreUntil){ posDownPrev=down; return; }
+          $('statusText').textContent='📍 实时坐标 ('+x+', '+y+') · 拖动屏幕小圆圈或按住左键拖到目标位置松开';
+          if(down && !posDownPrev){ posDrag=true; posDragX=x; posDragY=y; posDownAt=Date.now(); }
+          else if(down && posDrag && Date.now()-posDownAt>450 &&
+                  Math.abs(x-posDragX)<=8 && Math.abs(y-posDragY)<=8){
+            posDrag=false; applyPosPick(x,y);
+          }
+          else if(!down && posDownPrev && posDrag){
+            posDrag=false;
+            if(Math.abs(x-posDragX)>4 || Math.abs(y-posDragY)>4) applyPosPick(x,y);
+          }
+          posDownPrev=down;
+        });
+      } else if(window.getMousePos){
+        window.getMousePos().then(s=>{
+          if(!posPickOn||!s) return;
+          const p=s.split(','); $('statusText').textContent='📍 实时坐标 ('+p[0]+', '+p[1]+')';
+        });
+      }
+    };
+    tick(); posLiveTimer=setInterval(tick,60);
+    toast('设置位置已开启 · 拖动屏幕小圆圈到目标位置即可');
+  } else {
+    clearInterval(posLiveTimer); posLiveTimer=null;
+    $('statusText').textContent=running?'运行中 · 正在连点…':'就绪';
+    toast('设置位置已关闭');
+  }
+}
+
+/* ---------- 方案列表 ---------- */
+let currentPlan='';
+let lastPlan='';            // 上次启动使用的方案（config.json 里记着，下次自动选中）
+function rememberPlan(nm){
+  lastPlan=nm||'';
+  if(window.setLastPlan) window.setLastPlan(lastPlan);
+}
+function planNameOf(el){ return el.querySelector('.tname-cell').childNodes[0].textContent.trim(); }
+/* 点击方案行 = 切换为当前方案（会载入该方案自己的配置） */
+function selPlan(el){ usePlan(el); }
+function updatePlanBtns(){
+  const dis=!currentPlan;   // 没选中方案：另存为 / 删除 / 启动 / 捕获 全部禁用
+  document.querySelectorAll('.oprow .btn').forEach(b=>{
+    const t=b.textContent||'';
+    if(t.includes('另存为')||t.includes('删除连点配置')) b.classList.toggle('dis',dis);
+  });
+  // 没选中方案时，主区的按钮、热键/循环次数/方案命名输入框和整个连点参数区都变灰不可编辑
+  ['startBtn','capTask','capHot','loopRow','addBtn','posPickBtn','backRow',
+   'hotkeyEdit','loopCount','planName'].forEach(id=>{ const el=$(id); if(el) el.classList.toggle('dis',dis); });
+  const pb=$('paramBody'); if(pb) pb.classList.toggle('dis',dis);
+  if(dis && document.activeElement && document.activeElement.classList &&
+     document.activeElement.classList.contains('dis')) document.activeElement.blur();
+}
+function applyPlanSelection(){
+  updatePlanBtns();
+  document.querySelectorAll('.trow').forEach(r=>{
+    const on = planNameOf(r)===currentPlan;
+    r.classList.toggle('inuse',on); r.classList.toggle('sel',on);
+    const b=r.querySelector('.usebtn');
+    if(b){ b.classList.toggle('done',on); b.textContent = on?'✓ 已应用当前配置':'↓ 使用当前配置'; }
+    const used=r.querySelector('.used'); if(used) used.remove();
+    if(on) r.querySelector('.tname-cell').insertAdjacentHTML('beforeend',' <span class="used">当前使用</span>');
+  });
+  // 「方案命名」显示的就是当前方案名称
+  $('planName').value = currentPlan || '';
+}
+/* 把方案列表的当前顺序存盘（拖动排序后调用） */
+function persistPlanOrder(){
+  try{
+    const names=[...document.querySelectorAll('#planList .trow')]
+      .map(r=>{ try{ return planNameOf(r); }catch(_){ return ''; } })
+      .filter(Boolean);
+    if(window.savePlanOrder) window.savePlanOrder(names);
+  }catch(_){}
+}
+/* 「方案命名」显示的是当前方案名；改了名字（回车/失焦）就把方案文件一起改名 */
+function onPlanNameChange(){
+  const nn=sanitize($('planName').value);
+  if(!currentPlan || !nn || nn===currentPlan) return;
+  window.renameConfig(currentPlan, nn).then(res=>{
+    if(res==='ok'){ currentPlan=nn; refreshPlans(); toast('方案已改名为「'+nn+'」'); }
+    else if(res==='exists'){ toast('已有同名方案「'+nn+'」'); $('planName').value=currentPlan; }
+    else { toast('改名失败'); $('planName').value=currentPlan; }
+  });
+}
+function usePlan(row){
+  stopClicking();            // 切方案前先停掉连点，否则会拿着新方案的按键继续点
+  currentPlan = planNameOf(row);
+  rememberPlan(currentPlan);
+  applyPlanSelection();
+  window.loadConfig(currentPlan).then(payload=>{
+    if(payload){ repopulate(payload,true); toast('已切换到「'+currentPlan+'」'); }
+    else toast('「'+currentPlan+'」暂无配置内容');
+  });
+}
+function refreshPlans(){
+  window.listConfigs().then(names=>{
+    const list=(names||'').split(',').filter(Boolean);
+    buildPlanRows(list);
+    // 始终保证有一个「当前方案」：否则任务没有地方实时保存（改了半天全丢）
+    // 优先恢复上次启动用的方案（lastPlan 不在了就退回第一个）
+    if(!currentPlan && list.length){
+      const want = list.indexOf(lastPlan)>=0 ? lastPlan : list[0];
+      const row=[...document.querySelectorAll('#planList .trow')].find(r=>planNameOf(r)===want) || document.querySelector('#planList .trow');
+      selectPlanRowSilently(row);
+    }
+  });
+}
+/* 静默选中某个方案（不弹提示），用于启动时自动选中第一个方案 */
+function selectPlanRowSilently(row){
+  if(!row) return;
+  currentPlan = planNameOf(row);
+  rememberPlan(currentPlan);   // 启动时自动选中的方案也记下来，下次还是它
+  applyPlanSelection();
+  window.loadConfig(currentPlan).then(payload=>{ if(payload) repopulate(payload, true); });
+}
+/* 没有当前方案时，先自动建一个空白方案再继续（让「＋ 添加 / 另存为」永远可用） */
+function autoCreatePlanThen(fn){
+  if(currentPlan){ fn(); return; }
+  if(!window.nextPlanName || !window.saveConfig){ fn(); return; }
+  window.nextPlanName('方案').then(nm=>{
+    window.saveConfig(nm, blankPlanJson()).then(()=>{
+      currentPlan = nm; rememberPlan(nm);
+      refreshPlans();
+      toast('已自动创建方案「'+nm+'」');
+      fn();
+    });
+  });
+}
+let delArmTimer=null;
+function delPlan(){
+  const act=document.querySelector('.trow.inuse')||document.querySelector('.trow.sel');
+  if(!act){ toast('请先点选要删除的方案'); return; }
+  const btn=document.querySelector('.btn.delt');
+  const name=planNameOf(act);
+  // 二次确认：第一下只是点亮按钮，3 秒内再点一下才真删（防误删）
+  if(!btn.classList.contains('arm')){
+    btn.classList.add('arm'); btn.textContent='⚠ 再点一次确认删除「'+name+'」';
+    clearTimeout(delArmTimer);
+    delArmTimer=setTimeout(()=>{ btn.classList.remove('arm'); btn.textContent='🗑 删除连点配置'; },3000);
+    return;
+  }
+  btn.classList.remove('arm'); btn.textContent='🗑 删除连点配置';
+  clearTimeout(delArmTimer);
+  if(name===currentPlan) stopClicking();   // 删的是当前方案 → 连点也停掉
+  window.deleteConfig(name);
+  if(currentPlan===name){
+    currentPlan=''; rememberPlan('');
+    stopClicking();
+    // 把界面任务也清空，悬浮窗列表 / 定点标记才不会残留已删方案的内容
+    $('taskList').innerHTML='';
+    $('taskList').insertAdjacentHTML('beforeend','<div class="empty-hint" id="taskEmpty">暂无任务 · 点「＋ 添加」新建一个空白任务</div>');
+    noSelection(); pushState();
+  }
+  refreshPlans();
+  toast('已删除「'+name+'」');
+}
+/* 新建方案：不复制上一个方案 —— 建一个【空白方案】并切过去。
+   默认名称：方案1 / 方案2 / ……（后端按磁盘上是否已存在逐个往后找）
+   自己填了名字就用自己的；填的名字已存在则提示换一个，避免把旧方案覆盖掉。 */
+function newPlan(){
+  const typed = sanitize($('planName').value);
+  const makeBlank = (nm)=>{
+    const blank = JSON.stringify({hotkey:{vk:119,ctrl:0,alt:0,shift:0,loop:1,display:'F8',loopCount:1},tasks:[],version:17},null,2);
+    window.saveConfig(nm, blank).then(()=>{
+      stopClicking();            // 新方案是空白且未启动
+      currentPlan=nm; rememberPlan(nm);
+      repopulate(blank, true);   // 界面也切成空白，不继承上一个方案的任务
+      refreshPlans();
+      toast('已新建空白方案「'+nm+'」');
+    });
+  };
+  if(typed){
+    // 框里显示的通常就是「当前方案名」，那不算用户填了新名字 → 应该自动取下一个编号
+    if(typed !== currentPlan){
+      window.planExists(typed).then(ex=>{
+        if(ex==='yes'){ toast('方案「'+typed+'」已存在，请换个名字'); return; }
+        makeBlank(typed);
+      });
+      return;
+    }
+  }
+  window.nextPlanName('方案').then(makeBlank);
+}
+function buildPlanRows(names){
+  $('planList').innerHTML='';
+  if(!names.length){
+    $('planList').insertAdjacentHTML('beforeend','<div class="empty-hint">暂无方案 · 在上方填「方案命名」后点「＋ 新建方案」</div>');
+  }
+  names.forEach((nm,i)=>{
+    const row=document.createElement('div'); row.className='trow';
+    row.onclick=function(){selPlan(this)};
+    row.innerHTML=`<div class="tgrip">⋮⋮</div>`+
+      `<div class="tname-cell">${nm} <small>configs\\${nm}.fcfg</small></div>`+
+      `<div><span class="hotkey" data-i="${i}">…</span></div>`+
+      `<div class="usebtn" onclick="event.stopPropagation();usePlan(this.closest('.trow'))">↓ 使用当前配置</div>`;
+    $('planList').appendChild(row);
+  });
+  $('planCount').textContent=names.length+' 个方案';
+  if(currentPlan && !names.includes(currentPlan)) currentPlan='';
+  applyPlanSelection();
+  // 逐个读取 .fcfg 里真实保存的「启动 / 暂停按键」，不再用假的 F10+i
+  names.forEach((nm,i)=>{
+    window.planHotkey(nm).then(hk=>{
+      const el=$('planList').querySelector('.hotkey[data-i="'+i+'"]');
+      if(el) el.textContent = hk || '-';
+    });
+  });
+}
+
+/* ---------- 启动 / 暂停 ---------- */
+let running=false;
+function setRunUI(on, hk){
+  running=on; const b=$('startBtn'); const s=$('sdot');
+  b.textContent=(on?'⏸ 暂停':'▶ 启动 / 暂停')+(hk?' ('+hk+')':'');
+  s.classList.toggle('run',on);
+  $('statusText').textContent=on?'运行中 · 正在连点…':'就绪';
+}
+window.__setRunState = function(on){ setRunUI(on, $('hotkeyEdit').value); };
+/* 锁定界面缩放：屏蔽 Ctrl+滚轮（WebView2 默认会缩放页面内容，导致界面变大错位） */
+document.addEventListener('wheel', function(e){ if(e.ctrlKey){ e.preventDefault(); } }, {passive:false});
+/* 停掉连点并让界面回到「就绪」（切方案 / 新建方案 / 导入时都要先停） */
+function stopClicking(){
+  if(window.setRunning) window.setRunning(0);
+  setRunUI(false);
+}
+function buildPayload(){
+  const hk=$('hotkeyEdit');
+  let p='HOTKEY|'+ (hk.dataset.vk||0) +'|'+ (hk.dataset.ctrl||0) +'|'+ (hk.dataset.alt||0) +'|'+ (hk.dataset.shift||0) +'|'+ ($('loopSw').classList.contains('on')?1:0) +'|'+ sanitize(hk.value||'') +'|'+ loopCountVal() +';';
+  document.querySelectorAll('.task-card').forEach(c=>{ const d=cardData(c); p+='TASK|'+ sanitize(d.key) +'|'+ sanitize(d.name) +'|'+ d.vk +'|'+ d.ctrl +'|'+ d.alt +'|'+ d.shift +'|'+ d.itv +'|'+ d.cnt +'|'+ (d.fixed||0) +'|'+ (d.fx||0) +'|'+ (d.fy||0) +'|'+ (d.back||0) +'|'+ (d.hold===undefined?10:d.hold) +';'; });
+  return p;
+}
+function toggleRun(){
+  if(!currentPlan){ toast('请先选择或新建一个方案'); return; }
+  if(!running){
+    if(!validTasks().length){ toast('还没有可用的连点任务：给任务捕获按键后再启动'); return; }
+    window.startClicking(buildPayload()).then(res=>{
+      if(res==='ok'){ setRunUI(true, $('hotkeyEdit').value); }
+      else { toast('没有可用的连点任务（任务还没设置按键）'); setRunUI(false); }
+    });
+  } else {
+    window.setRunning(0);
+    setRunUI(false);
+  }
+}
+
+/* ---------- 配置文件 ---------- */
+/* 另存为：把当前方案复制一份到你选择的位置（发给朋友用）。
+   方案本身的改动是实时存盘的，这里只是「导出」。 */
+function doSaveConfig(){
+  // 没选中方案 → 先自动建一个再导出（不然点「另存为」像没反应）
+  if(!currentPlan){ autoCreatePlanThen(doSaveConfig); return; }
+  window.exportConfig(currentPlan, buildPlanJson()).then(()=>{
+    toast('请在弹出窗口里选择保存位置…');
+  });
+}
+/* C++ 弹完「另存为」对话框后的回调 */
+window.__onExported = function(res){
+  if(res==='ok') toast('已另存为文件，可直接发给朋友');
+  else if(res==='fail') toast('保存失败（位置可能不可写）');
+  else toast('已取消另存为');
+};
+function importConfig(){ $('fileInput').click(); }
+/* 导入：把朋友发来的 .fcfg 存成一个新方案并选中它
+   （不直接覆盖当前方案，避免把现有配置冲掉） */
+function onImportFile(e){
+  const f=e.target.files[0]; if(!f) return;
+  const r=new FileReader();
+  r.onload=()=>{
+    const raw=String(r.result||'');
+    const base=sanitize(f.name.replace(/\.fcfg$/i,'')) || '导入方案';
+    const proceed=(nm)=>{
+      stopClicking();            // 导入等于换方案，先把连点停掉
+      currentPlan=nm; rememberPlan(nm);
+      window.saveConfig(nm, raw).then(()=>{
+        repopulate(raw, true);
+        refreshPlans();
+        toast('已导入为方案「'+nm+'」');
+      });
+    };
+    window.planExists(base).then(ex=>{
+      if(ex==='yes') window.nextPlanName(base).then(proceed);  // 同名就取个不重的
+      else proceed(base);
+    });
+  };
+  r.readAsText(f); e.target.value='';
+}
+function repopulate(payload, silent){
+  const raw=String(payload||'').trim();
+  if(raw.charAt(0)==='{'){
+    let o=null; try{ o=JSON.parse(raw); }catch(e){ o=null; }
+    if(o){ repopulateJson(o); if(!silent) toast('已载入配置'); return; }
+  }
+  const lines=raw.split(';').filter(Boolean);
+  let loop=1, lc=1;
+  lines.forEach(l=>{
+    const p=l.split('|');
+    if(p[0]==='HOTKEY'){
+      loop=+p[5]||0;
+      if(p[7]) lc=+p[7]||1;
+      // 连该方案自己的「启动 / 暂停按键」一起还原
+      const hk=$('hotkeyEdit');
+      if(+p[1]){ hk.dataset.vk=+p[1]; hk.dataset.ctrl=+p[2]||0; hk.dataset.alt=+p[3]||0; hk.dataset.shift=+p[4]||0; }
+      if(p[6]) hk.value=p[6];
+    }
+  });
+  $('loopSw').classList.toggle('on', loop===1);
+  $('loopCount').value=lc; $('loopCount').dataset.n=lc;
+  updateLoopCountUI();
+  $('taskList').innerHTML='';
+  const tasks=lines.filter(l=>l.startsWith('TASK|'));
+  tasks.forEach(l=>{
+    const p=l.split('|');
+    const d={ key:p[1]||'', name:p[2]||'', vk:p[3]||0, ctrl:p[4]||0, alt:p[5]||0, shift:p[6]||0, itv:p[7]||100, cnt:p[8]||1,
+              fixed:p[9]||0, fx:p[10]||0, fy:p[11]||0, back:p[12]||0,
+              hold:p[13]===undefined?10:p[13] };
+    const row=document.createElement('div'); row.className='task-card';
+    row.onclick=function(){selRow(this)}; setCardData(row,d); row.innerHTML=cardHTML(d);
+    $('taskList').appendChild(row);
+  });
+  if(!tasks.length) $('taskList').insertAdjacentHTML('beforeend','<div class="empty-hint" id="taskEmpty">暂无任务 · 点「＋ 添加」新建一个空白任务</div>');
+  noSelection();                              // 列表已重建，没有选中任务 → 连点参数收起
+  setRunUI(running, $('hotkeyEdit').value);   // 「启动 / 暂停」按钮上的按键名要跟着换
+  pushState();                                // 同步给 C++，热键立刻可用
+  if(!silent) toast('已载入配置');
+}
+/* JSON 方案 → 界面 */
+function repopulateJson(o){
+  const hk=o.hotkey||{};
+  const he=$('hotkeyEdit');
+  if(hk.vk){ he.dataset.vk=hk.vk; he.dataset.ctrl=hk.ctrl||0; he.dataset.alt=hk.alt||0; he.dataset.shift=hk.shift||0; }
+  if(hk.display) he.value=hk.display;
+  $('loopSw').classList.toggle('on', (hk.loop===undefined?1:+hk.loop)===1);
+  const lc=+hk.loopCount||1;
+  $('loopCount').value=lc; $('loopCount').dataset.n=lc;
+  updateLoopCountUI();
+  $('taskList').innerHTML='';
+  const tasks=o.tasks||[];
+  tasks.forEach(t=>{
+    const d={ key:t.key||'', name:t.name||'', vk:t.vk||0, ctrl:t.ctrl||0, alt:t.alt||0, shift:t.shift||0,
+              itv:(t.interval===undefined?100:t.interval), hold:(t.hold===undefined?10:+t.hold), cnt:(t.count===undefined?1:t.count),
+              fixed:t.fixed||0, fx:t.x||0, fy:t.y||0, back:(t.back===undefined?0:+t.back) };
+    const row=document.createElement('div'); row.className='task-card';
+    row.onclick=function(){selRow(this)}; setCardData(row,d); row.innerHTML=cardHTML(d);
+    $('taskList').appendChild(row);
+  });
+  if(!tasks.length) $('taskList').insertAdjacentHTML('beforeend','<div class="empty-hint" id="taskEmpty">暂无任务 · 点「＋ 添加」新建一个空白任务</div>');
+  noSelection();
+  setRunUI(running, he.value);
+  pushState();
+}
+
+/* 恢复默认：只重置连点参数（热键在另一张卡片里，不在这里动） */
+function resetDefault(){
+  $('interval').value=100; $('hold').value=10; $('count').value=1;
+  const t=$('taskEdit'); t.value=''; t.dataset.vk=0; t.dataset.ctrl=0; t.dataset.alt=0; t.dataset.shift=0;
+  $('taskName').value='';
+  toast('已恢复默认参数 · 改动会实时写回卡片');
+}
+
+/* ---------- 悬浮窗（置顶状态小窗：显示是否在连点 + 热键） ---------- */
+let ovOn=false, ovEdit=false;
+function ovUI(){
+  $('ovSw').classList.toggle('on', ovOn);
+  $('ovPosBtn').classList.toggle('active', ovEdit);
+  $('ovPosBtn').textContent = ovEdit ? '✓ 完成' : '📍 位置';
+}
+function toggleOverlay(){
+  ovOn = !ovOn;
+  if(!ovOn) ovEdit=false;
+  if(window.setOverlay) window.setOverlay(ovOn?1:0);
+  if(window.setOverlayEdit) window.setOverlayEdit(ovEdit?1:0);
+  ovUI();
+  toast(ovOn ? '悬浮窗已打开 · 始终置顶且点击穿透，不挡点击；点「📍 位置」可拖动它'
+             : '悬浮窗已关闭');
+}
+function toggleOverlayEdit(){
+  ovEdit = !ovEdit;
+  if(window.setOverlayEdit) window.setOverlayEdit(ovEdit?1:0);
+  ovUI();
+  toast(ovEdit ? '现在可以拖动悬浮窗了 · 没打开的也会临时显示 · 点框内任意处拖动，拖完点「✓ 完成」'
+               : '悬浮窗位置已保存到 config.json');
+}
+
+/* ---------- 悬浮窗设置弹窗（v11） ---------- */
+const OV_PRESETS=[['249,115,22','#f97316'],['229,72,77','#e5484d'],['61,214,140','#3dd68c'],
+                  ['37,99,235','#2563eb'],['168,85,247','#a855f7'],['34,211,238','#22d3ee'],
+                  ['236,72,153','#ec4899'],['226,226,232','#e2e2e8']];
+let ovColorStr='249,115,22', ovOpacity=100;
+const hex2rgb = h => { const n=parseInt(h.slice(1),16); return ((n>>16)&255)+','+((n>>8)&255)+','+(n&255); };
+const rgb2hex = s => { const a=(s||'').split(','); return '#'+a.slice(0,3).map(v=>(+v||0).toString(16).padStart(2,'0')).join(''); };
+function openSettings(){
+  if(window.getOverlayCfg) window.getOverlayCfg().then(s=>{
+    const a=(s||'').split(',');
+    if(a.length>=6){
+      ovColorStr=a[0]+','+a[1]+','+a[2];
+      ovOpacity=Math.min(100,Math.max(0,+a[3]||0));
+      $('listSw').classList.toggle('on', a[4]==='1');
+      if(a.length>=7) $('markerSw').classList.toggle('on', a[6]==='1');
+    }
+    $('ovColorPick').value=rgb2hex(ovColorStr);
+    $('opSlider').value=ovOpacity; sliderFill();
+    $('opVal').textContent=ovOpacity+'%';
+    renderSwatches();
+  });
+  $('setMask').classList.add('show');
+}
+function closeSettings(){ $('setMask').classList.remove('show'); }
+/* ---------- 1.2：内存优化 / 感谢名单 ---------- */
+function doOptimizeMemory(){
+  if(!window.optimizeMemory){ toast('当前版本不支持内存优化'); return; }
+  window.optimizeMemory().then(s=>toast(s||'内存优化完成'));
+}
+function openThanks(){
+  $('thanksMask').classList.add('show');
+  $('thanksText').textContent='加载中…';
+  if(window.getThanks) window.getThanks().then(s=>{ $('thanksText').textContent=s||'暂无名单'; });
+  if(window.getThanksTime) window.getThanksTime().then(s=>{ $('thanksTime').textContent=s?('上次刷新：'+s):''; });
+}
+function closeThanks(){ $('thanksMask').classList.remove('show'); }
+function refreshThanksUI(){
+  if(!window.refreshThanks) return;
+  $('thanksText').textContent='正在从网络获取…';
+  window.refreshThanks().then(s=>{
+    $('thanksText').textContent=s||'暂无名单';
+    if(window.getThanksTime) window.getThanksTime().then(t=>{ $('thanksTime').textContent=t?('上次刷新：'+t):''; });
+    toast('感谢名单已刷新');
+  });
+}
+function renderSwatches(){
+  const w=$('swatches'); if(!w) return;
+  w.innerHTML='';
+  OV_PRESETS.forEach(([rgb,hex])=>{
+    const d=document.createElement('div');
+    d.className='swatch'+(rgb===ovColorStr?' on':''); d.style.background=hex; d.title=rgb;
+    d.onclick=()=>{ ovColorStr=rgb; $('ovColorPick').value=hex; applyOvStyle(); renderSwatches(); };
+    w.appendChild(d);
+  });
+}
+function applyOvStyle(){ if(window.setOverlayStyle) window.setOverlayStyle(ovColorStr, String(ovOpacity)); applyUiTheme(); }
+/* 总设置里的配色 = 悬浮窗配色 + 连点器主界面配色（改 CSS 变量整站换色） */
+function applyUiTheme(){
+  const a=(ovColorStr||'249,115,22').split(',').map(v=>Math.max(0,Math.min(255,+v||0)));
+  const r=a[0],g=a[1],b=a[2];
+  const L=[Math.round(r+(255-r)*.35),Math.round(g+(255-g)*.35),Math.round(b+(255-b)*.35)];
+  const D=[Math.round(r*.72),Math.round(g*.72),Math.round(b*.72)];
+  const st=document.documentElement.style;
+  st.setProperty('--org-rgb', r+','+g+','+b);
+  st.setProperty('--org', 'rgb('+r+','+g+','+b+')');
+  st.setProperty('--org2', 'rgb('+L.join(',')+')');
+  st.setProperty('--orgd', 'rgb('+D.join(',')+')');
+  if(posPickOn) applyPosPickStyle();
+}
+function sliderFill(){ $('opSlider').style.setProperty('--fill', $('opSlider').value+'%'); }
+function toggleMarker(){
+  const on=!$('markerSw').classList.contains('on');
+  $('markerSw').classList.toggle('on',on);
+  if(window.setMarker) window.setMarker(on?1:0);
+}
+function toggleListOv(){
+  const on=!$('listSw').classList.contains('on');
+  $('listSw').classList.toggle('on',on);
+  if(window.setListOverlay) window.setListOverlay(on?1:0);
+  if(on && !ovOn) toast('已开启 · 主悬浮窗打开时才会显示（先打开标题栏「悬浮窗」开关）');
+}
+
+/* ---------- 初始化 ---------- */
+window.addEventListener('DOMContentLoaded',()=>{
+  $('closeBtn').onclick=()=>{ if(window.closeApp) window.closeApp(); else window.close(); };
+  if(window.overlayState) window.overlayState().then(s=>{ ovOn = (s==='1'||s==='true'||s===1); ovEdit=false; ovUI(); });
+  // 启动时就把保存的配色套到主界面 + 悬浮窗（不用等打开设置）
+  if(window.getOverlayCfg) window.getOverlayCfg().then(s=>{
+    const a=(s||'').split(',');
+    if(a.length>=6){ ovColorStr=a[0]+','+a[1]+','+a[2]; ovOpacity=Math.min(100,Math.max(0,+a[3]||0)); }
+    applyUiTheme();
+  });
+  noSelection();          // 启动时没有选中任务 → 连点参数不显示
+  updateLoopCountUI();    // 循环执行默认开 → 循环次数灰掉不可改
+  // 参数区改动实时写回选中的任务卡
+  ['interval','hold','count','taskName'].forEach(id=>$(id).addEventListener('input',()=>{ syncParamsToSelected(); pushState(); }));
+  // 间隔 / 时长的单位下拉（秒 / 毫秒）
+  ['unitInterval','unitHold'].forEach(id=>$(id).addEventListener('click',()=>toggleUnitMenu($(id).dataset.for,$(id))));
+  // 方案命名：回车/失焦时给当前方案改名
+  $('planName').addEventListener('change', onPlanNameChange);
+  // 设置弹窗：拖动时只实时改颜色（不写盘，防抖 400ms 后再保存），否则原生取色器每像素写一次 config.json 会卡
+  let styleSaveTimer=null;
+  function applyOvLive(){ if(window.setOverlayStyleLive) window.setOverlayStyleLive(ovColorStr,String(ovOpacity)); applyUiTheme(); }
+  let rafPending=false;
+  function applyOvLiveFrame(){          // 拖动时按帧合并，一帧最多一次跨进程调用
+    if(rafPending) return; rafPending=true;
+    requestAnimationFrame(()=>{ rafPending=false; applyOvLive(); });
+  }
+  function scheduleStyleSave(){
+    clearTimeout(styleSaveTimer);
+    styleSaveTimer=setTimeout(()=>{ if(window.setOverlayStyle) window.setOverlayStyle(ovColorStr,String(ovOpacity)); },400);
+  }
+  $('opSlider').addEventListener('input',()=>{
+    ovOpacity=+$('opSlider').value;
+    $('opVal').textContent=ovOpacity+'%'; sliderFill(); applyOvLiveFrame(); scheduleStyleSave();
+  });
+  $('ovColorPick').addEventListener('input',e=>{ ovColorStr=hex2rgb(e.target.value); applyOvLiveFrame(); scheduleStyleSave(); });
+  $('ovColorPick').addEventListener('change',()=>{ renderSwatches(); if(window.setOverlayStyle) window.setOverlayStyle(ovColorStr,String(ovOpacity)); });
+  // 先取回「上次使用的方案」，再刷新方案列表（这样能自动选中它）
+  if(window.getLastPlan) window.getLastPlan().then(n=>{ lastPlan=n||''; refreshPlans(); });
+  else refreshPlans();
+  setInterval(()=>{ window.getSysInfo().then(s=>{ if(!s) return; const a=s.split(','); $('cpu').textContent='CPU '+a[0]+'%'; $('mem').textContent='内存 '+a[1]+' MB'; }); }, 1500);
+});
+</script>
+</body>
+</html>

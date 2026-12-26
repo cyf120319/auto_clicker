@@ -2,7 +2,7 @@
 chcp 65001 >nul
 setlocal
 set VER=%~1
-if "%VER%"=="" set VER=1.1
+if "%VER%"=="" set VER=1.2
 set SRC=%~dp0%VER%
 set MINGW=C:\mingw_full\bin
 if not exist "%SRC%\webui_main.cpp" (
@@ -22,9 +22,9 @@ if not exist "FeigeSuperClicker.ico" if exist "FeigeSuperClicker.ico.b64" (
 echo [2/4] 编译资源...
 "%MINGW%\windres" -O coff -i app.rc -o app.res || goto :err
 echo [3/4] 编译主程序...
-"%MINGW%\g++" -std=c++14 -O2 -mwindows webui_main.cpp app.res -o FeigeSuperClicker.exe -lversion -lcomdlg32 -ldwmapi -lwinmm -lshell32 -luser32 -lgdi32 -lole32 -lshlwapi -ladvapi32 -static-libgcc -static-libstdc++ || goto :err
+"%MINGW%\g++" -std=c++14 -O2 -mwindows webui_main.cpp app.res -o FeigeSuperClicker.exe -lwinhttp -lpsapi -lversion -lcomdlg32 -ldwmapi -lwinmm -lshell32 -luser32 -lgdi32 -lole32 -lshlwapi -ladvapi32 -static-libgcc -static-libstdc++ || goto :err
 echo [4/4] 编译单元测试...
-"%MINGW%\g++" -std=c++14 -O2 parse_test.cpp -o parse_test.exe -lversion -lcomdlg32 -ldwmapi -lwinmm -lshell32 -luser32 -lgdi32 -lole32 -lshlwapi -ladvapi32 -static-libgcc -static-libstdc++ || goto :err
+"%MINGW%\g++" -std=c++14 -O2 parse_test.cpp -o parse_test.exe -lwinhttp -lpsapi -lversion -lcomdlg32 -ldwmapi -lwinmm -lshell32 -luser32 -lgdi32 -lole32 -lshlwapi -ladvapi32 -static-libgcc -static-libstdc++ || goto :err
 echo [OK] 编译完成: %SRC%\FeigeSuperClicker.exe
 exit /b 0
 :err
