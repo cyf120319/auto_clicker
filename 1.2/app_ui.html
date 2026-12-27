@@ -538,13 +538,16 @@ function updateFixedUI(){
   $('fixArea').style.display=fix?'block':'none';
   updatePosInfo();
 }
+// 固定坐标还没设定过：fx/fy 都是 0，不能当成 (0,0) 左上角去点
+const hasFixCoord = d => (+d.fx||0)>0 || (+d.fy||0)>0;
 function updatePosInfo(){
   const el=$('posInfo');
   if(!el) return;
   const sel=document.querySelector('.task-card.sel');
   if(!fixedOn()||!sel||+sel.dataset.fixed!==1){ el.style.display='none'; return; }
   el.style.display='inline';
-  el.textContent='📍 定点 ('+(sel.dataset.fx||0)+', '+(sel.dataset.fy||0)+')';
+  el.textContent=hasFixCoord(sel.dataset) ? '📍 定点 ('+(sel.dataset.fx||0)+', '+(sel.dataset.fy||0)+')'
+                                          : '📍 未设定坐标';
 }
 /* 切「当前鼠标位置 / 固定坐标」 */
 function setPosMode(m){
@@ -554,7 +557,7 @@ function setPosMode(m){
   if(m==='fix'){
     applyMouseKey();
     const sel=document.querySelector('.task-card.sel');
-    if(sel && !(+sel.dataset.fx||+sel.dataset.fy)) toast('固定坐标已选 · 打开「📍 设置位置」后长按鼠标左键设定坐标');
+    if(sel && !hasFixCoord(sel.dataset)) toast('固定坐标未设定 · 点「📍 设置位置」拖动小圆圈设定；设定前按当前鼠标位置点击');
   }
   syncParamsToSelected(); pushState();
 }
@@ -690,7 +693,7 @@ function cardHTML(d){
   const t = d.key ? (d.name ? d.name+' · '+d.key : d.key)
                   : (d.name ? d.name+' · <i style="color:var(--faint);font-style:normal">未设置按键</i>'
                             : '<i style="color:var(--faint);font-style:normal">未设置按键</i>');
-  const fx = +d.fixed===1 ? ` <span class="tc-dot">📍 定点 ${d.fx||0},${d.fy||0}</span>` : '';
+  const fx = +d.fixed===1 ? ` <span class="tc-dot">📍 ${hasFixCoord(d)?'定点 '+d.fx+','+d.fy:'未设定坐标'}</span>` : '';
   return `<div class="tc-grip">⋮⋮</div>`+
     `<div class="tc-main"><div class="tc-key">${t} ${fx}</div>`+
     `<div class="tc-meta"><span><b>间隔</b><span class="v">${d.itv} ms</span></span>`+

@@ -389,7 +389,10 @@ static DWORD WINAPI WorkerThread(LPVOID) {
         LockTasks(); snapshot = g_tasks; UnlockTasks();
         for (auto &t : snapshot) {
             if (!g_running) break;
-            bool fixedMouse = t.fixed && (t.vk == VK_LBUTTON || t.vk == VK_RBUTTON || t.vk == VK_MBUTTON);
+            // 固定坐标还没设定（fx/fy 都是 0）时别往屏幕左上角 (0,0) 点，
+            // 安全降级成在当前鼠标位置点击，等用户在「设置位置」里设定定点后再生效
+            bool fixedMouse = t.fixed && (t.vk == VK_LBUTTON || t.vk == VK_RBUTTON || t.vk == VK_MBUTTON)
+                              && (t.fx > 0 || t.fy > 0);
             for (int i = 0; i < t.cnt && g_running; i++) {
                 if (fixedMouse) {
                     SendMouseClickAt((WORD)t.vk, t.fx, t.fy, origin.x, origin.y, t.back != 0, t.hold);   // back=1 点完弹回原处
