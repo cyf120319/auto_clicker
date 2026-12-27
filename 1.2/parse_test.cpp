@@ -174,6 +174,14 @@ int main() {
     RemoveDirectoryW(CfgDir().c_str());
     RemoveDirectoryW(DataDir().c_str());
 
+    // ---- 新建固定坐标任务默认落在屏幕中央 ----
+    ParsePayload("HOTKEY|119|0|0|0|1|F8|1;"
+                 "TASK|\xE9\xBC\xA0\xE6\xA0\x87\xE5\x8F\xB3\xE9\x94\xAE||2|0|0|0|100|1|1|0|0|0|10;");
+    int cx = GetSystemMetrics(SM_CXSCREEN) / 2, cy = GetSystemMetrics(SM_CYSCREEN) / 2;
+    check(g_tasks.size() == 1 && g_tasks[0].fixed == 1 &&
+          g_tasks[0].fx == cx && g_tasks[0].fy == cy,
+          "固定坐标未设定时默认屏幕中央（不是左上角 0,0）");
+
     printf("\n%s (fails=%d)\n", fails == 0 ? "=== 全部通过 ===" : "=== 有失败 ===", fails);
     return fails;
 }

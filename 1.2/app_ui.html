@@ -538,16 +538,35 @@ function updateFixedUI(){
   $('fixArea').style.display=fix?'block':'none';
   updatePosInfo();
 }
-// 固定坐标还没设定过：fx/fy 都是 0，不能当成 (0,0) 左上角去点
+// 固定坐标任务默认落在屏幕正中间（与 C++ 兜底规则一致），绝不用左上角 (0,0)
 const hasFixCoord = d => (+d.fx||0)>0 || (+d.fy||0)>0;
+let gScreenW=window.screen?screen.width:1920, gScreenH=window.screen?screen.height:1080;
+function defaultFixCoord(){ return { fx:Math.floor(gScreenW/2), fy:Math.floor(gScreenH/2) }; }
+function fixCoordOf(d){
+  if(hasFixCoord(d)) return { fx:+d.fx||0, fy:+d.fy||0 };
+  return defaultFixCoord();
+}
+function ensureFixCoord(el){
+  if(!el || +el.dataset.fixed!==1 || hasFixCoord(el.dataset)) return;
+  const c=defaultFixCoord(); el.dataset.fx=c.fx; el.dataset.fy=c.fy;
+  el.innerHTML=cardHTML(cardData(el)); updatePosInfo();
+}
+function queryScreenSize(){
+  if(!window.getScreenSize) return;
+  window.getScreenSize().then(s=>{
+    const a=(s||'').split(',');
+    if(a.length>=2 && +a[0]>0 && +a[1]>0){ gScreenW=+a[0]; gScreenH=+a[1]; }
+    document.querySelectorAll('.task-card').forEach(ensureFixCoord);
+  });
+}
 function updatePosInfo(){
   const el=$('posInfo');
   if(!el) return;
   const sel=document.querySelector('.task-card.sel');
   if(!fixedOn()||!sel||+sel.dataset.fixed!==1){ el.style.display='none'; return; }
+  const c=fixCoordOf(sel.dataset);
   el.style.display='inline';
-  el.textContent=hasFixCoord(sel.dataset) ? '📍 定点 ('+(sel.dataset.fx||0)+', '+(sel.dataset.fy||0)+')'
-                                          : '📍 未设定坐标';
+  el.textContent='📍 定点 ('+c.fx+', '+c.fy+')';
 }
 /* 切「当前鼠标位置 / 固定坐标」 */
 function setPosMode(m){
@@ -557,7 +576,8 @@ function setPosMode(m){
   if(m==='fix'){
     applyMouseKey();
     const sel=document.querySelector('.task-card.sel');
-    if(sel && !hasFixCoord(sel.dataset)) toast('固定坐标未设定 · 点「📍 设置位置」拖动小圆圈设定；设定前按当前鼠标位置点击');
+    if(sel) ensureFixCoord(sel);
+    toast('固定坐标默认在屏幕中央 · 点「📍 设置位置」拖动小圆圈可改');
   }
   syncParamsToSelected(); pushState();
 }
@@ -681,10 +701,11 @@ function validTasks(){ return [...document.querySelectorAll('.task-card')].filte
 function syncParamsToSelected(){
   const sel=document.querySelector('.task-card.sel'); if(!sel) return;
   const te=$('taskEdit');
+  const fc=fixCoordOf(sel.dataset);
   const d={ key:te.value, name:sanitize($('taskName').value),
             vk:te.dataset.vk||0, ctrl:te.dataset.ctrl||0, alt:te.dataset.alt||0, shift:te.dataset.shift||0,
             itv:$('interval').value, hold:$('hold').value, cnt:$('count').value,
-            fixed:fixedOn()?1:0, fx:sel.dataset.fx||0, fy:sel.dataset.fy||0, back:backOn()?1:0 };
+            fixed:fixedOn()?1:0, fx:fc.fx, fy:fc.fy, back:backOn()?1:0 };
   setCardData(sel,d); sel.innerHTML=cardHTML(d); updatePosInfo();
 }
 function cardData(el){ return { key:el.dataset.key, name:el.dataset.name||'', vk:el.dataset.vk||0, ctrl:el.dataset.ctrl||0, alt:el.dataset.alt||0, shift:el.dataset.shift||0, itv:el.dataset.itv||100, hold:el.dataset.hold===undefined?10:el.dataset.hold, cnt:el.dataset.cnt||1, fixed:el.dataset.fixed||0, fx:el.dataset.fx||0, fy:el.dataset.fy||0, back:el.dataset.back||0 }; }
@@ -693,7 +714,7 @@ function cardHTML(d){
   const t = d.key ? (d.name ? d.name+' · '+d.key : d.key)
                   : (d.name ? d.name+' · <i style="color:var(--faint);font-style:normal">未设置按键</i>'
                             : '<i style="color:var(--faint);font-style:normal">未设置按键</i>');
-  const fx = +d.fixed===1 ? ` <span class="tc-dot">📍 ${hasFixCoord(d)?'定点 '+d.fx+','+d.fy:'未设定坐标'}</span>` : '';
+  const fx = +d.fixed===1 ? (()=>{ const c=fixCoordOf(d); return ` <span class="tc-dot">📍 定点 ${c.fx},${c.fy}</span>`; })() : '';
   return `<div class="tc-grip">⋮⋮</div>`+
     `<div class="tc-main"><div class="tc-key">${t} ${fx}</div>`+
     `<div class="tc-meta"><span><b>间隔</b><span class="v">${d.itv} ms</span></span>`+
@@ -717,8 +738,9 @@ function addTask(){
 function applyToSel(){
   const sel=document.querySelector('.task-card.sel');
   if(!sel){ toast('请先点选一张任务卡片'); return; }
+  const fc=fixCoordOf(sel.dataset);
   const d = { key:$('taskEdit').value, name:sanitize($('taskName').value), vk:$('taskEdit').dataset.vk||0, ctrl:$('taskEdit').dataset.ctrl||0, alt:$('taskEdit').dataset.alt||0, shift:$('taskEdit').dataset.shift||0, itv:$('interval').value, hold:$('hold').value, cnt:$('count').value,
-              fixed:fixedOn()?1:0, fx:sel.dataset.fx||0, fy:sel.dataset.fy||0, back:backOn()?1:0 };
+              fixed:fixedOn()?1:0, fx:fc.fx, fy:fc.fy, back:backOn()?1:0 };
   if(!d.key){ toast('请先捕获任务按键'); return; }
   setCardData(sel,d); sel.innerHTML=cardHTML(d); pushState(); toast('已将选中任务修改为当前参数');
 }
@@ -1251,6 +1273,7 @@ function repopulate(payload, silent){
     $('taskList').appendChild(row);
   });
   if(!tasks.length) $('taskList').insertAdjacentHTML('beforeend','<div class="empty-hint" id="taskEmpty">暂无任务 · 点「＋ 添加」新建一个空白任务</div>');
+  document.querySelectorAll('.task-card').forEach(ensureFixCoord);   // 旧配置里 0,0 的固定坐标补成屏幕中央
   noSelection();                              // 列表已重建，没有选中任务 → 连点参数收起
   setRunUI(running, $('hotkeyEdit').value);   // 「启动 / 暂停」按钮上的按键名要跟着换
   pushState();                                // 同步给 C++，热键立刻可用
@@ -1277,6 +1300,7 @@ function repopulateJson(o){
     $('taskList').appendChild(row);
   });
   if(!tasks.length) $('taskList').insertAdjacentHTML('beforeend','<div class="empty-hint" id="taskEmpty">暂无任务 · 点「＋ 添加」新建一个空白任务</div>');
+  document.querySelectorAll('.task-card').forEach(ensureFixCoord);
   noSelection();
   setRunUI(running, he.value);
   pushState();
@@ -1433,6 +1457,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     if(a.length>=6){ ovColorStr=a[0]+','+a[1]+','+a[2]; ovOpacity=Math.min(100,Math.max(0,+a[3]||0)); }
     applyUiTheme();
   });
+  queryScreenSize();      // 取物理屏幕尺寸：新建固定坐标任务默认落在屏幕中央
   noSelection();          // 启动时没有选中任务 → 连点参数不显示
   updateLoopCountUI();    // 循环执行默认开 → 循环次数灰掉不可改
   // 参数区改动实时写回选中的任务卡

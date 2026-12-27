@@ -842,6 +842,13 @@ static std::string RefreshThanksCache() {
 }
 static void RefreshThanksWorker() { RefreshThanksCache(); }
 
+// 固定坐标任务默认落在屏幕正中间（而不是左上角 0,0）
+static void DefaultFixCoord(int &x, int &y) {
+    int cx = GetSystemMetrics(SM_CXSCREEN), cy = GetSystemMetrics(SM_CYSCREEN);
+    if (cx < 2) cx = 2; if (cy < 2) cy = 2;
+    x = cx / 2; y = cy / 2;
+}
+
 // ---------------- 解析 payload ----------------
 // 前端用 ';' 分隔条目（不是换行！），早期版本按 getline 逐行解析，
 // 结果整串被当成一条 HOTKEY，TASK 一条都读不到 → 连点器起来后什么都不点。
@@ -874,6 +881,8 @@ static void ParseSegment(const std::string &seg) {
             t.back = (f.size() >= 12 && atoi(f[11].c_str()) == 1) ? 1 : 0;   // 点完弹回原处
             t.hold = (f.size() >= 13) ? atoi(f[12].c_str()) : 10;             // 点击时长（按住 ms）
             if (t.hold < 0) t.hold = 0; if (t.hold > 10000) t.hold = 10000;
+            // 新建固定坐标任务还没设点时 fx/fy 都是 0，默认放到屏幕中间
+            if (t.fixed && t.fx == 0 && t.fy == 0) DefaultFixCoord(t.fx, t.fy);
         }
         if (!f[0].empty()) t.disp = Utf8ToW(f[0]);   // 按键显示名（浏览器里已验证的字符串）
         if (t.vk != 0) g_tasks.push_back(t);
@@ -1881,6 +1890,10 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
         return JsStr(std::to_string(p.x) + "," + std::to_string(p.y) + "," + std::to_string(down));
     });
     w.bind("getSysInfo", [](std::string) -> std::string { return JsStr(GetSysInfo()); });
+    w.bind("getScreenSize", [](std::string) -> std::string {
+        return JsStr(std::to_string(GetSystemMetrics(SM_CXSCREEN)) + "," +
+                     std::to_string(GetSystemMetrics(SM_CYSCREEN)));
+    });
     // 1.2：内存优化（后台执行，完成后回 UI 线程提示，避免卡界面）
     w.bind("optimizeMemory", [](std::string) -> std::string {
         std::thread([]() {
